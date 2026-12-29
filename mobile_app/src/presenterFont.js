@@ -12,8 +12,11 @@ export const FONTS = [
 
 export const WEIGHTS = [
   { label: 'Regular', value: 400 },
+  { label: 'Medium', value: 500 },
+  { label: 'Semi-bold', value: 600 },
   { label: 'Bold', value: 700 },
   { label: 'Extra bold', value: 800 },
+  { label: 'Black', value: 900 },
 ];
 
 export function readPresenterFont() {
@@ -21,6 +24,6 @@ export function readPresenterFont() {
   const weight = Number(localStorage.getItem('displayFontWeight'));
   return {
     fontFamily: FONTS.find(font => font.value === previous)?.value || FONTS[0].value,
-    fontWeight: WEIGHTS.some(item => item.value === weight) ? weight : 700,
+    fontWeight: WEIGHTS.some(item => item.value === weight) ? weight : 800,
   };
 }

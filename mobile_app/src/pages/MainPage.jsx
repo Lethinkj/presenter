@@ -102,8 +102,7 @@ export default function MainPage({
         <div className="app-header home-header">
           <div className="home-header-row">
             <div className="brand-header">
-              <img src="/mark.png" alt="WorshipCast logo" className="brand-logo" />
-              <h1>WorshipCast</h1>
+              <img src="/brand-logo.png" alt="WorshipCast" className="brand-logo" />
             </div>
             <button
               className="settings-icon-btn"

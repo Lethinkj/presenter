@@ -446,7 +446,7 @@ function App() {
     const oldCode = localStorage.getItem('tvRoomCode');
     const previousDefault = deviceCode.slice(-6).padStart(6, '0');
     const saved = localStorage.getItem('customRoom') ?? (oldCode === previousDefault ? '' : oldCode);
-    return saved ? normalizeRoomCode(saved, '').toLowerCase().padEnd(5, '0') : '';
+    return saved ? createRoomName(normalizeRoomCode(saved, ''), deviceCode) : '';
   });
   const roomCode = customRoom || createRoomName(userName, deviceCode);
   const [keepAwake, setKeepAwake] = useState(() => localStorage.getItem('keepAwake') === 'true');

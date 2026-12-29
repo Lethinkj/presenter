@@ -24,7 +24,10 @@ dist-ssr
 *.sw?
 
 # Capacitor / Android / iOS
-android/
+/android/*
+!/android/app/
+/android/app/*
+!/android/app/build.gradle
 ios/
 
 # Ignore environment variables

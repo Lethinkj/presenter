@@ -135,10 +135,9 @@ body {
 }
 
 .brand-logo {
-  width: 34px;
-  height: 34px;
+  width: clamp(150px, 36vw, 210px);
+  height: auto;
   object-fit: contain;
-  border-radius: 6px;
 }
 
 .app-header h1 {
@@ -4159,10 +4158,9 @@ button:disabled { opacity: .45; cursor: default; }
 }
 
 .profile-logo {
-  width: 170px;
-  height: 124px;
-  object-fit: cover;
-  border-radius: 16px;
+  width: min(220px, 70vw);
+  height: auto;
+  object-fit: contain;
   margin: 0 auto;
 }
 

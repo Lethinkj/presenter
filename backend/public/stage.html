@@ -6,7 +6,7 @@
     <title>WorshipCast - Stage Display</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Lato:wght@400;700&family=Noto+Sans+Tamil:wght@400;700&family=Roboto+Slab:wght@400;700&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Baloo+Thambi+2:wght@400;700;800&family=Catamaran:wght@400;700;800&family=Inter:wght@400;600;700;800;900&family=Lato:wght@400;700;900&family=Noto+Sans+Tamil:wght@400;700;800;900&family=Noto+Serif+Tamil:wght@400;700;800;900&family=Roboto+Slab:wght@400;700;800;900&display=swap" rel="stylesheet" />
     <style>
         @font-face { font-family: 'TAMIL-UNI003'; src: url('/TAMIL-UNI003.ttf') format('truetype'); unicode-range: U+0B80-0BFF, U+200C-200D; }
         @font-face { font-family: 'TAMIL-UNI004'; src: url('/TAMIL-UNI004.ttf') format('truetype'); unicode-range: U+0B80-0BFF, U+200C-200D; }
@@ -403,7 +403,7 @@
         let lastStanzas = [];
         let viewingIndex = null;
         let currentFont = '';
-        let currentFontWeight = 400;
+        let currentFontWeight = 700;
         let currentFontSizeType = 'auto';
 
         // Text-shadow presets, presenter-controlled (on/off + intensity).
@@ -471,7 +471,7 @@
             currentIndex = data.index;
             lastStanzas = data.stanzas || [];
             currentFont = data.font || '';
-            currentFontWeight = data.fontWeight || 400;
+            currentFontWeight = data.fontWeight || 700;
             currentFontSizeType = data.fontSize || 'auto';
             applyTextShadow(data.shadow);
             viewingIndex = null; // a real update from the presenter always wins over a local preview

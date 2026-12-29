@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react';
 import { FaArrowLeft, FaDownload, FaShareAlt, FaTrash, FaChevronRight,
          FaUser, FaTv, FaWifi, FaDatabase, FaHdd } from 'react-icons/fa';
 import { Capacitor } from '@capacitor/core';
+import { createRoomName } from '../utils/roomName';
 
 const SECTIONS = [
   {
@@ -161,7 +162,7 @@ function PresenterSection({ userName, setUserName, deviceCode, roomCode, setRoom
   const [roomDraft, setRoomDraft] = useState(null);
   const commitRoom = () => {
     if (roomDraft === null) return;
-    setRoomCode(roomDraft ? roomDraft.padEnd(5, '0') : '');
+    setRoomCode(roomDraft ? createRoomName(roomDraft, deviceCode) : '');
     setRoomDraft(null);
   };
 
@@ -200,7 +201,7 @@ function PresenterSection({ userName, setUserName, deviceCode, roomCode, setRoom
           </div>
         </div>
       </div>
-      <p className="settings-group-hint">/room/{roomCode} · Clear the room field to use your name.</p>
+      <p className="settings-group-hint">Your link is /room/{roomCode}. Clear the room field to use your name; short names get a stable numeric suffix.</p>
 
       <div className="settings-group">
         <div className="settings-group-label">Phone screen</div>
