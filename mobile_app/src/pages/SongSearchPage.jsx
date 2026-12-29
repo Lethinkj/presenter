@@ -108,6 +108,7 @@ export default function SongSearchPage({
     const parsed = readJsonLocalStorageSafely('worship_recent_songs', []);
     return Array.isArray(parsed) ? parsed : [];
   });
+  const recentSongsRef = useRef(recentSongs);
 
   const [syncProgress, setSyncProgress] = useState({ active: false, phase: 'idle', downloaded: 0, total: null, message: '' });
 
@@ -153,7 +154,6 @@ export default function SongSearchPage({
   // Persist search state and lists
   useEffect(() => { writeLocalStorage('tabSearchState', JSON.stringify(tabSearch), 'search state'); }, [tabSearch, writeLocalStorage]);
   useEffect(() => { writeLocalStorage('worship_favorites', JSON.stringify(favorites), 'favorites'); }, [favorites, writeLocalStorage]);
-  useEffect(() => { writeLocalStorage('worship_recent_songs', JSON.stringify(recentSongs), 'recent songs'); }, [recentSongs, writeLocalStorage]);
 
   // On Android, use the titles from the existing sync instead of downloading them twice.
   useEffect(() => {
@@ -301,13 +301,17 @@ export default function SongSearchPage({
 
   // ── Song Select ─────────────────────────────────────────────────────────────
 
+  const recordRecentSong = songMetadata => {
+    const recentItem = { title: songMetadata.title, source: songMetadata.source, id: songMetadata.id, url: songMetadata.url, offline: !!songMetadata.offline };
+    const key = item => `${item.source || ''}:${item.id || item.url || item.title || ''}`;
+    const updated = [recentItem, ...recentSongsRef.current.filter(item => key(item) !== key(recentItem))].slice(0, 20);
+    recentSongsRef.current = updated;
+    setRecentSongs(updated);
+    writeLocalStorage('worship_recent_songs', JSON.stringify(updated), 'recent songs');
+  };
+
   const handleSongSelect = async (songMetadata, songIndex) => {
     setLoading(true);
-    const recentItem = { title: songMetadata.title, source: songMetadata.source, id: songMetadata.id, url: songMetadata.url, offline: !!songMetadata.offline };
-    setRecentSongs(prev => {
-      const key = (i) => `${i.source || ''}:${i.id || i.url || i.title || ''}`;
-      return [recentItem, ...prev.filter(i => key(i) !== key(recentItem))].slice(0, 20);
-    });
     const queueResults = _session.results;
     const queueIndex = songIndex ?? queueResults.findIndex(r => (r.id && r.id === songMetadata.id) || (r.url && r.url === songMetadata.url) || r.title === songMetadata.title);
     try {
@@ -323,14 +327,19 @@ export default function SongSearchPage({
           setOfflineCache(prev => ({ ...prev, [songMetadata.id]: entry }));
           upsertOfflineSongSqlite(entry);
         }
+        recordRecentSong(songMetadata);
         onSongSelect({ id: songMetadata.id, title: songMetadata.title, stanzas: stanzasData, isCached: true }, queueResults, queueIndex);
       } else {
         const res = await axios.get(`${apiBase}/lyrics?url=${encodeURIComponent(songMetadata.url)}`);
+        recordRecentSong(songMetadata);
         onSongSelect({ url: songMetadata.url, title: songMetadata.title, stanzas: res.data, isCached: false }, queueResults, queueIndex);
       }
     } catch {
       const cached = offlineCache[songMetadata.id];
-      if (cached) onSongSelect({ id: cached.id, title: cached.title, stanzas: cached.stanzas, isCached: true }, queueResults, queueIndex);
+      if (cached) {
+        recordRecentSong(songMetadata);
+        onSongSelect({ id: cached.id, title: cached.title, stanzas: cached.stanzas, isCached: true }, queueResults, queueIndex);
+      }
       else notify('Error fetching lyrics. Song not available offline.', 'error');
     } finally { setLoading(false); }
   };
