@@ -1,9 +1,10 @@
 import { version } from '../../package.json';
 import { useState, useEffect } from 'react';
 import { FaArrowLeft, FaDownload, FaShareAlt, FaTrash, FaChevronRight,
-         FaUser, FaTv, FaWifi, FaDatabase, FaHdd } from 'react-icons/fa';
+         FaUser, FaTv, FaWifi, FaDatabase, FaHdd, FaImage } from 'react-icons/fa';
 import { Capacitor } from '@capacitor/core';
 import { createRoomName } from '../utils/roomName';
+import VerseShareSettingsSection from './VerseShareSettingsSection';
 
 const SECTIONS = [
   {
@@ -29,6 +30,12 @@ const SECTIONS = [
     icon: <FaHdd />,
     title: 'Storage',
     sub: 'Local database, clear cache',
+  },
+  {
+    key: 'verse-share',
+    icon: <FaImage />,
+    title: 'Verse sharing',
+    sub: 'Church details, logo & image backgrounds',
   },
 ];
 
@@ -143,6 +150,8 @@ export default function SettingsPage({
             pendingSyncQueue={pendingSyncQueue}
             clearLocalSearchCache={clearLocalSearchCache}
           />
+        ) : activeSection === 'verse-share' ? (
+          <VerseShareSettingsSection />
         ) : null}
       </div>
     </div>

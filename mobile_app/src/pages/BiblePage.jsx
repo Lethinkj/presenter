@@ -9,6 +9,8 @@ import { normalizeText, phoneticKey } from '../utils/tamilSearch';
 import StudyPage from './StudyPage';
 import { usePageBack } from '../usePageBack';
 import { notify } from '../feedback';
+import VerseShareSheet from './VerseShareSheet';
+import { readVerseShareSettings } from '../verseShare';
 
 /* ── Helpers ───────────────────────────────────────────────────────────── */
 
@@ -138,6 +140,7 @@ export default function BiblePage({
   const [bookSheetOpen, setBookSheetOpen] = useState(false);
   const [verseSheetOpen, setVerseSheetOpen] = useState(false);
   const [verseMenuKey, setVerseMenuKey] = useState(null);
+  const [verseToShare, setVerseToShare] = useState(null);
 
   /* Study panel state */
   const [studyPanelOpen, setStudyPanelOpen] = useState(false);
@@ -223,7 +226,8 @@ export default function BiblePage({
   };
 
   usePageBack(registerPageBack, () => {
-    if (verseMenuKey) setVerseMenuKey(null);
+    if (verseToShare) setVerseToShare(null);
+    else if (verseMenuKey) setVerseMenuKey(null);
     else if (quickSelectOpen) closeQuickSelect();
     else if (drawerOpen) setDrawerOpen(false);
     else if (verseSheetOpen) setVerseSheetOpen(false);
@@ -539,6 +543,20 @@ export default function BiblePage({
                             </button>
                             <div className="verse-menu-divider" />
                             <button
+                              className="verse-menu-item"
+                              onClick={() => {
+                                setVerseToShare({
+                                  text: verseItem?.text || '',
+                                  reference: `${bookLabel(selectedBibleBook)} ${bibleChapterNumber}:${verseNo}`,
+                                  settings: readVerseShareSettings(),
+                                });
+                                setVerseMenuKey(null);
+                              }}
+                            >
+                              Share verse
+                            </button>
+                            <div className="verse-menu-divider" />
+                            <button
                               className="verse-menu-item verse-menu-danger"
                               onClick={() => { clearScreen(); setVerseMenuKey(null); }}
                             >
@@ -819,6 +837,13 @@ export default function BiblePage({
           onDrawerOpen={() => setDrawerOpen(true)}
           onBookSheetOpen={() => setBookSheetOpen(true)}
           openQuickSelect={openQuickSelect}
+        />
+      )}
+      {verseToShare && (
+        <VerseShareSheet
+          verse={verseToShare}
+          settings={verseToShare.settings}
+          onClose={() => setVerseToShare(null)}
         />
       )}
     </div>
