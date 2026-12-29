@@ -36,8 +36,7 @@ app.get('/t/:room', (req, res) => {
 
 // Short online-present route for easy sharing.
 app.get('/room/:room', (req, res) => {
-    const safeRoom = encodeURIComponent(normalizeRoomCode(req.params.room));
-    res.redirect(`/tv.html?room=${safeRoom}`);
+    res.sendFile(path.join(__dirname, 'public', 'tv.html'));
 });
 
 // Initialize Supabase client

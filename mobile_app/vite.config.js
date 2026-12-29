@@ -7,7 +7,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['logo.png', 'apple-touch-icon.png', 'favicon.svg'],
+      includeAssets: ['mark.png', 'logo.png', 'apple-touch-icon.png', 'favicon.svg'],
       manifest: {
         name: 'WorshipCast',
         short_name: 'WorshipCast',

@@ -1,3 +1,7 @@
+import { readPresenterFont } from './presenterFont';
+import { createRoomName } from './utils/roomName';
+import useKeepAwake from './useKeepAwake';
+import { ask, notify, currentMessage, dismissMessage } from './feedback';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import axios from 'axios';
 import { supabase } from './lib/supabase';
@@ -85,14 +89,7 @@ export const WS_URL = normalizeWsUrl(
   PROD_WS || (API_BASE_NORMALIZED ? API_BASE_NORMALIZED.replace(/^http/, 'ws') : (SERVER_IP ? `ws://${SERVER_IP}:${DEFAULT_SERVER_PORT}` : `ws://localhost:${DEFAULT_SERVER_PORT}`))
 );
 
-const FONTS = [
-  { label: 'Default', value: "'Inter', sans-serif" },
-  { label: 'Serif', value: "'Georgia', serif" },
-  { label: 'Noto Tamil', value: "'Noto Sans Tamil', sans-serif" },
-  { label: 'Lato', value: "'Lato', sans-serif" },
-  { label: 'Roboto Slab', value: "'Roboto Slab', serif" },
-  { label: 'Courier', value: "'Courier New', monospace" },
-];
+
 
 const safeUuid = () => {
   const c = globalThis?.crypto;
@@ -164,8 +161,8 @@ const formatOfflineLink = (host, port, roomCode, includeProtocol = true) => {
   if (!host) return '';
   const safePort = String(port || DEFAULT_SERVER_PORT);
   const portPart = safePort === '80' ? '' : `:${safePort}`;
-  const safeRoom = encodeURIComponent(normalizeRoomCode(roomCode));
-  return `${includeProtocol ? 'http://' : ''}${host}${portPart}/t/${safeRoom}`;
+  const safeRoom = encodeURIComponent(roomCode.toLowerCase());
+  return `${includeProtocol ? 'http://' : ''}${host}${portPart}/room/${safeRoom}`;
 };
 
 const isPrivateIpv4 = (ip) => {
@@ -239,16 +236,6 @@ const discoverLocalIps = async () => {
         finish();
       });
   });
-};
-
-const scrollItemIntoList = (container, target) => {
-  if (!container || !target) return;
-  const containerRect = container.getBoundingClientRect();
-  const targetRect = target.getBoundingClientRect();
-  const offset = targetRect.top - containerRect.top;
-  const desired = offset - (containerRect.height / 2) + (targetRect.height / 2);
-  const nextTop = Math.max(0, container.scrollTop + desired);
-  container.scrollTo({ top: nextTop, behavior: 'smooth' });
 };
 
 const createLocalSongId = () => `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -398,14 +385,18 @@ const optimizeImageForPresent = async (file) => {
 };
 
 function App() {
-  const [activeTab, setActiveTab] = useState(() => localStorage.getItem('activeTab') || 'db');
+  const [activeTab, setActiveTab] = useState(() => {
+    const saved = localStorage.getItem('activeTab');
+    return saved && saved !== 'web' ? saved : 'db';
+  });
   const [isOnline, setIsOnline] = useState(navigator.onLine);
+  const [searchReset, setSearchReset] = useState(0);
   const [showSettings, setShowSettings] = useState(false);
   const [showBrowser, setShowBrowser] = useState(false);
   const [showHomeCards, setShowHomeCards] = useState(true);
-  const settingsReturnRef = useRef(null);
+  const tabTrail = useRef([]);
   const settingsBackHandlerRef = useRef(null);
-  const bibleBackHandlerRef = useRef(null);
+  const pageBackHandlerRef = useRef(null);
   const loadSongRef = useRef(null);
 
   // Presentation
@@ -425,7 +416,7 @@ function App() {
   const presentAttemptRef = useRef(0);
   const ensureConnectedRef = useRef(() => {});
   const lastBackPressRef = useRef(0);
-  const returningFromAiBrowserRef = useRef(false);
+
   const [activeStanza, setActiveStanza] = useState(null);
   const [isEditingSong, setIsEditingSong] = useState(false);
   const [editTitle, setEditTitle] = useState('');
@@ -450,18 +441,22 @@ function App() {
   const userNameRef = useRef(userName);
   const deviceCodeRef = useRef(deviceCode);
 
-  // Room
-  const [roomCode, setRoomCode] = useState(() => {
-    const saved = localStorage.getItem('tvRoomCode');
-    if (saved) return normalizeRoomCode(saved);
-    return normalizeRoomCode(deviceCode.slice(-6).padStart(6, '0'));
+  // Migrate the old device-generated code, preserving a manually chosen room.
+  const [customRoom, setCustomRoom] = useState(() => {
+    const oldCode = localStorage.getItem('tvRoomCode');
+    const previousDefault = deviceCode.slice(-6).padStart(6, '0');
+    const saved = localStorage.getItem('customRoom') ?? (oldCode === previousDefault ? '' : oldCode);
+    return saved ? normalizeRoomCode(saved, '').toLowerCase().padEnd(5, '0') : '';
   });
+  const roomCode = customRoom || createRoomName(userName, deviceCode);
+  const [keepAwake, setKeepAwake] = useState(() => localStorage.getItem('keepAwake') === 'true');
+  useKeepAwake(keepAwake, setKeepAwake, OfflinePresenter);
 
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedOfflineLink, setCopiedOfflineLink] = useState(false);
 
   // Font
-  const [displayFont, setDisplayFont] = useState(() => localStorage.getItem('displayFont') || FONTS[0].value);
+  const [displayFont, setDisplayFont] = useState(readPresenterFont);
   const [displayFontSize, setDisplayFontSize] = useState(() => {
     const saved = localStorage.getItem('displayFontSize');
     return saved ? (saved === 'auto' ? 'auto' : Number(saved)) : 'auto';
@@ -470,12 +465,14 @@ function App() {
     const saved = localStorage.getItem('displayImageSize');
     return saved ? (saved === 'auto' ? 'auto' : Number(saved)) : 'auto';
   });
-  const [showFontPicker, setShowFontPicker] = useState(false);
   const [uploadedImages, setUploadedImages] = useState([]);
+  const [imagePosition, setImagePosition] = useState({ x: 0, y: 0 });
   const [activeImageId, setActiveImageId] = useState(null);
   const [imageRemoveMode, setImageRemoveMode] = useState(false);
   const imageInputRef = useRef(null);
 
+  const bibleRequestRef = useRef(0);
+  const bibleVerseListRef = useRef(null);
   const [bibleBooks, setBibleBooks] = useState([]);
   const [selectedBibleBook, setSelectedBibleBook] = useState(null);
   const [selectedBibleChapterIndex, setSelectedBibleChapterIndex] = useState(0);
@@ -484,11 +481,9 @@ function App() {
   const [activeBibleVerseKey, setActiveBibleVerseKey] = useState('');
   const [activeBibleVerseText, setActiveBibleVerseText] = useState('');
   const [activeBibleReference, setActiveBibleReference] = useState('');
-  const [showBibleControls, setShowBibleControls] = useState(false);
   const [bibleRefOnlyMode, setBibleRefOnlyMode] = useState(false);
-  const bibleVerseListRef = useRef(null);
   const lastFontSyncRef = useRef({ initialized: false, font: '', size: '' });
-  const lastImageSizeSyncRef = useRef({ initialized: false, size: '' });
+  const lastImageViewRef = useRef(null);
   const lastBibleFontSyncRef = useRef({ initialized: false, font: '', size: '', refOnly: false, verseKey: '' });
 
   const sqliteEnabled = Capacitor.isNativePlatform();
@@ -541,13 +536,6 @@ function App() {
   });
 
   useEffect(() => {
-    const normalizedRoom = normalizeRoomCode(roomCode);
-    if (normalizedRoom !== roomCode) {
-      setRoomCode(normalizedRoom);
-    }
-  }, [roomCode]);
-
-  useEffect(() => {
     const normalizedHost = normalizeHostInput(serverHost);
     if (!normalizedHost || !isShareableOfflineHost(normalizedHost)) return;
     if (!serverPort || serverPort === '3000') {
@@ -593,7 +581,7 @@ function App() {
     [detectedLanHost, cleanedServerPort, roomCode]
   );
   const onlineTvUrl = useMemo(
-    () => `${ONLINE_API_BASE}/room/${encodeURIComponent(normalizeRoomCode(roomCode))}`,
+    () => `${ONLINE_API_BASE}/room/${encodeURIComponent(roomCode.toLowerCase())}`,
     [roomCode]
   );
 
@@ -698,7 +686,7 @@ function App() {
     if (!NATIVE_FILE_STORAGE_ENABLED_IN_BUILD) {
       setStorageState(prev => ({ ...prev, permission: 'disabled-in-build', loaded: true }));
       if (askUser) {
-        alert('Device file storage is disabled in this build for stability. Offline data will continue using app local storage.');
+        notify('Device file storage is disabled in this build for stability. Offline data will continue using app local storage.');
       }
       return false;
     }
@@ -710,7 +698,7 @@ function App() {
 
     try {
       if (askUser) {
-        const allow = window.confirm('Create "worship-cast" app storage folder for offline files?');
+        const allow = await ask('Create "worship-cast" app storage folder for offline files?', 'Create folder');
         if (!allow) {
           setStorageState(prev => ({ ...prev, permission: 'app-data-only', directory: 'Data' }));
           return true;
@@ -940,6 +928,8 @@ function App() {
 
   // Persist settings
   useEffect(() => { writeLocalStorage('activeTab', activeTab, 'active tab'); }, [activeTab, writeLocalStorage]);
+  useEffect(() => { writeLocalStorage('customRoom', customRoom, 'custom room'); }, [customRoom, writeLocalStorage]);
+  useEffect(() => { writeLocalStorage('keepAwake', String(keepAwake), 'screen setting'); }, [keepAwake, writeLocalStorage]);
   useEffect(() => { writeLocalStorage('tvRoomCode', roomCode, 'room code'); }, [roomCode, writeLocalStorage]);
   useEffect(() => { writeLocalStorage('deviceCode', deviceCode, 'device code'); }, [deviceCode, writeLocalStorage]);
   useEffect(() => {
@@ -986,7 +976,10 @@ function App() {
     }
     writeLocalStorage('worship_pending_sync_queue', JSON.stringify({ _storedInDeviceFile: true, count: pendingSyncQueue.length }), 'pending queue marker');
   }, [pendingSyncQueue, shouldStoreLargeDataInLocalStorage, writeLocalStorage, sqliteEnabled]);
-  useEffect(() => { writeLocalStorage('displayFont', displayFont, 'display font'); }, [displayFont, writeLocalStorage]);
+  useEffect(() => {
+    writeLocalStorage('displayFont', displayFont.fontFamily, 'display font');
+    writeLocalStorage('displayFontWeight', String(displayFont.fontWeight), 'font weight');
+  }, [displayFont, writeLocalStorage]);
   useEffect(() => { writeLocalStorage('displayFontSize', String(displayFontSize), 'display font size'); }, [displayFontSize, writeLocalStorage]);
   useEffect(() => { writeLocalStorage('displayImageSize', String(displayImageSize), 'display image size'); }, [displayImageSize, writeLocalStorage]);
   useEffect(() => { writeLocalStorage('presenterServerHost', cleanedServerHost, 'server host'); }, [cleanedServerHost, writeLocalStorage]);
@@ -1122,12 +1115,12 @@ function App() {
   const downloadAllSongsForOffline = useCallback(async (options = {}) => {
     const { skipConfirm = false } = options;
     if (!skipConfirm) {
-      const confirmed = window.confirm('Re-download all songs from the server?');
+      const confirmed = await ask('Re-download all songs from the server?', 'Download');
       if (!confirmed) return;
     }
 
     if (!navigator.onLine) {
-      alert('Internet/mobile data is required for this download.');
+      notify('Internet/mobile data is required for this download.', 'error');
       return;
     }
 
@@ -1154,7 +1147,7 @@ function App() {
 
       const failNote = stats.failed > 0 ? `\n\n⚠️ ${stats.failed} batch(es) had network errors — some songs may have missing lyrics. Try syncing again when connection is stable.` : '';
       setOfflineDownloadState({ downloading: false, downloaded: stats.added, total: stats.added, lastError: stats.failed > 0 ? `${stats.failed} batch(es) failed` : '', phase: 'done' });
-      alert(`Downloaded ${stats.added} songs for offline access.${failNote}`);
+      notify(`Downloaded ${stats.added} songs for offline access.${failNote}`, failNote ? 'info' : 'success');
     } catch (err) {
       setOfflineDownloadState(prev => ({
         ...prev,
@@ -1162,7 +1155,7 @@ function App() {
         lastError: err.message || 'Download failed',
         phase: 'error',
       }));
-      alert('Offline download failed: ' + (err.message || 'Unknown error'));
+      notify('Offline download failed: ' + (err.message || 'Unknown error'), 'error');
     }
   }, []);
 
@@ -1171,10 +1164,9 @@ function App() {
     if (localStorage.getItem(OFFLINE_DOWNLOAD_PROMPT_KEY) === 'true') return;
 
     localStorage.setItem(OFFLINE_DOWNLOAD_PROMPT_KEY, 'true');
-    const shouldDownload = window.confirm('Download all songs for offline use now? This may take a few minutes.');
-    if (shouldDownload) {
-      downloadAllSongsForOffline({ skipConfirm: true });
-    }
+    ask('Download all songs for offline use now? This may take a few minutes.', 'Download').then(shouldDownload => {
+      if (shouldDownload) downloadAllSongsForOffline({ skipConfirm: true });
+    });
   }, [showProfileSetup, downloadAllSongsForOffline]);
 
   const probeHealth = useCallback(async (candidateHost) => {
@@ -1430,7 +1422,7 @@ function App() {
       // Reconnect when room changes so image messages go to the selected room.
       try {
         const connectedRoom = new URL(socket.url).searchParams.get('room') || '';
-        if (connectedRoom.toUpperCase() !== String(roomCode || '').toUpperCase()) {
+        if (connectedRoom && connectedRoom.toUpperCase() !== String(roomCode || '').toUpperCase()) {
           socket.close();
         }
       } catch {
@@ -1599,57 +1591,61 @@ function App() {
     };
   }, [effectiveWsBase]);
 
-  const restoreViewFromSettings = useCallback(() => {
-    const snapshot = settingsReturnRef.current;
-    setShowSettings(false);
-    if (!snapshot) return;
-    setShowHomeCards(snapshot.showHomeCards);
-    if (snapshot.activeTab) setActiveTab(snapshot.activeTab);
-    if (snapshot.selectedSong) {
-      setSelectedSong(snapshot.selectedSong);
-      setActiveStanza(snapshot.activeStanza ?? null);
-      setIsEditingSong(snapshot.isEditingSong ?? false);
-    }
-  }, []);
-
   const handleInternalBack = useCallback(() => {
+    if (currentMessage()?.kind === 'success') dismissMessage();
+    else if (dismissMessage()) return true;
     if (showSettings) {
-      if (settingsBackHandlerRef.current?.()) return true;
-      restoreViewFromSettings();
+      if (!settingsBackHandlerRef.current?.()) setShowSettings(false);
       return true;
     }
-    if (showBrowser) {
-      closeBrowserPage();
-      return true;
-    }
+    if (pageBackHandlerRef.current?.()) return true;
     if (selectedSong) {
       setSelectedSong(null);
       setActiveStanza(null);
       return true;
     }
-    if (bibleBackHandlerRef.current?.()) {
-      return true;
-    }
-    if (returningFromAiBrowserRef.current) {
-      returningFromAiBrowserRef.current = false;
-      return true;
-    }
-    if (!showHomeCards) {
+    if (showBrowser) {
+      setShowBrowser(false);
       setShowHomeCards(true);
       return true;
     }
-    return false;
-  }, [selectedSong, showSettings, showBrowser, showHomeCards, restoreViewFromSettings]);
+    if (showHomeCards) return false;
+    if (imageRemoveMode) {
+      setImageRemoveMode(false);
+      return true;
+    }
+    if (tabTrail.current.length) setActiveTab(tabTrail.current.pop());
+    else setShowHomeCards(true);
+    return true;
+  }, [selectedSong, showSettings, showBrowser, showHomeCards, imageRemoveMode]);
 
-  // In-app back stack: close song/settings on browser/mobile back before exiting app.
+  // Keep one browser history entry while inside the controller. All back
+  // inputs use the same handler, including nested pickers and editors.
+  const insideApp = showSettings || !showHomeCards || !!selectedSong;
+  const [backCount, setBackCount] = useState(0);
+  useEffect(() => {
+    if (insideApp && !history.state?.controller) history.pushState({ controller: true }, '');
+    if (!insideApp && history.state?.controller) history.back();
+  }, [insideApp, backCount]);
+
   useEffect(() => {
     const onPopState = () => {
+      if (history.state?.controller || !insideApp) return;
       handleInternalBack();
+      setBackCount(count => count + 1);
     };
-
+    const onKey = event => {
+      if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open]')) {
+        if (handleInternalBack()) event.preventDefault();
+      }
+    };
     window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
-  }, [handleInternalBack]);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [handleInternalBack, insideApp]);
 
   useEffect(() => {
     const onCordovaBack = (event) => {
@@ -1663,13 +1659,8 @@ function App() {
     let removeBackButtonListener;
     let removeAppStateListener;
 
-    CapacitorApp.addListener('backButton', ({ canGoBack }) => {
+    CapacitorApp.addListener('backButton', () => {
         if (handleInternalBack()) return;
-
-        if (!showHomeCards) {
-          setShowHomeCards(true);
-          return;
-        }
 
         const now = Date.now();
         if (now - lastBackPressRef.current < 2000) {
@@ -1678,9 +1669,7 @@ function App() {
         }
 
         lastBackPressRef.current = now;
-        if (canGoBack) {
-          window.history.back();
-        }
+        notify('Press back again to exit.', 'success');
     }).then(h => { removeBackButtonListener = h; }).catch(() => {});
 
     CapacitorApp.addListener('appStateChange', ({ isActive }) => {
@@ -1694,32 +1683,11 @@ function App() {
       if (removeBackButtonListener) removeBackButtonListener.remove();
       if (removeAppStateListener) removeAppStateListener.remove();
     };
-  }, [handleInternalBack, showHomeCards]);
+  }, [handleInternalBack]);
 
-  const openSettingsPage = () => {
-    if (showSettings) return;
-    settingsReturnRef.current = {
-      showHomeCards,
-      activeTab,
-      selectedSong,
-      activeStanza,
-      isEditingSong
-    };
-    setShowSettings(true);
-  };
-
-  const closeSettingsPage = () => {
-    restoreViewFromSettings();
-  };
-
-  const handleSongPageBack = () => {
-    if (window.history.state?.appView === 'song') {
-      window.history.back();
-      return;
-    }
-    setSelectedSong(null);
-    setActiveStanza(null);
-  };
+  const openSettingsPage = () => setShowSettings(true);
+  const registerPageBack = useCallback(handler => { pageBackHandlerRef.current = handler; }, []);
+  const registerSettingsBack = useCallback(handler => { settingsBackHandlerRef.current = handler; }, []);
 
   useEffect(() => {
     if (!selectedSong) {
@@ -1747,11 +1715,11 @@ function App() {
     const cleanStanzas = editableStanzas.map(s => s.trim()).filter(Boolean);
 
     if (!cleanTitle) {
-      alert('Title is required.');
+      notify('Title is required.', 'error');
       return;
     }
     if (cleanStanzas.length === 0) {
-      alert('At least one stanza is required.');
+      notify('At least one stanza is required.', 'error');
       return;
     }
 
@@ -1786,7 +1754,7 @@ function App() {
       }
 
       setIsEditingSong(false);
-      alert('Song saved to database.');
+      notify('Song saved to database.', 'success');
     } catch {
       const localId = persistLocallyAndQueue({
         title: cleanTitle,
@@ -1804,7 +1772,7 @@ function App() {
         isCached: true
       }));
       setIsEditingSong(false);
-      alert('Saved offline. It will sync automatically when data connection is available.');
+      notify('Saved offline. It will sync automatically when data connection is available.', 'success');
     } finally {
       setSavingEdits(false);
     }
@@ -1824,12 +1792,16 @@ function App() {
       sentAny = true;
       OfflinePresenter.present({
         room: payload.room,
-        text: payload.text,
+        // The Android offline display accepts a single text field.
+        text: [payload.text, payload.reference].filter(Boolean).join('\n'),
         font: payload.font,
+        fontWeight: payload.fontWeight,
         fontSize: payload.fontSize,
         imageData: payload.imageData,
         imageName: payload.imageName,
         imageSize: payload.imageSize,
+        imageX: payload.imageX,
+        imageY: payload.imageY,
         name: payload.name,
         deviceCode: payload.deviceCode
       }).catch(() => {
@@ -1857,12 +1829,14 @@ function App() {
       type: 'present',
       text: stanzaText,
       room: roomCode,
-      font: displayFont,
+      font: displayFont.fontFamily,
+      fontWeight: displayFont.fontWeight,
       fontSize: displayFontSize,
       name: userNameRef.current || 'Anonymous',
       deviceCode: deviceCodeRef.current
     };
 
+    setActiveBibleVerseKey('');
     setActiveStanza(stanzaIndex);
     setActiveImageId(null);
 
@@ -1890,22 +1864,22 @@ function App() {
     }
   };
 
-  const presentImage = (imageItem) => {
+  const sendImage = useCallback((imageItem, position) => {
     if (!imageItem?.dataUrl) return;
 
+    lastImageViewRef.current = { size: displayImageSize, position };
     const payload = {
       type: 'present',
       imageData: imageItem.dataUrl,
       imageName: imageItem.name,
       imageSize: displayImageSize,
+      imageX: position.x,
+      imageY: position.y,
       room: roomCode,
       text: '',
       name: userNameRef.current || 'Anonymous',
       deviceCode: deviceCodeRef.current
     };
-
-    setActiveImageId(imageItem.id);
-    setActiveStanza(null);
 
     const attemptId = ++presentAttemptRef.current;
     const sentImmediately = sendPresentationPayload(payload);
@@ -1915,6 +1889,17 @@ function App() {
         sendPresentationPayload(payload);
       }, 220);
     }
+  }, [roomCode, displayImageSize, sendPresentationPayload]);
+
+  const presentImage = imageItem => {
+    if (!imageItem?.dataUrl) return;
+    const position = activeImageId === imageItem.id ? imagePosition : { x: 0, y: 0 };
+    setImagePosition(position);
+    setActiveBibleVerseKey('');
+    setActiveImageId(imageItem.id);
+    setActiveStanza(null);
+
+    sendImage(imageItem, position);
   };
 
   const removeUploadedImage = (imageId) => {
@@ -1930,20 +1915,20 @@ function App() {
 
     const imageFiles = files.filter(file => String(file.type || '').startsWith('image/'));
     if (imageFiles.length === 0) {
-      alert('Please select valid image files.');
+      notify('Please select valid image files.', 'error');
       event.target.value = '';
       return;
     }
 
     const availableSlots = Math.max(0, 20 - uploadedImages.length);
     if (availableSlots <= 0) {
-      alert('Maximum 20 images reached. Remove some images to add new ones.');
+      notify('Maximum 20 images reached. Remove some images to add new ones.', 'error');
       event.target.value = '';
       return;
     }
 
     if (imageFiles.length > availableSlots) {
-      alert(`Only ${availableSlots} more image(s) can be added (max 20 total).`);
+      notify(`Only ${availableSlots} more image(s) can be added (max 20 total).`, 'error');
     }
 
     const selected = imageFiles.slice(0, availableSlots);
@@ -1959,104 +1944,31 @@ function App() {
 
       setUploadedImages(prev => [...prev, ...mapped]);
     } catch {
-      alert('Failed to read one or more images. Please try again.');
+      notify('Failed to read one or more images. Please try again.', 'error');
     } finally {
       event.target.value = '';
     }
   };
 
-  const openBibleBook = async (bookMeta, options = {}) => {
-    if (!bookMeta?.english) return;
-    setBibleLoading(true);
-    setBibleError('');
+  const resetBibleSelection = useCallback(() => {
+    setActiveBibleVerseKey('');
+    setActiveBibleVerseText('');
+    setActiveBibleReference('');
+  }, []);
 
-    try {
-      const fileName = encodeURIComponent(bookMeta.english) + '.json';
-      const response = await fetch(`/bible/${fileName}`);
-      if (!response.ok) throw new Error('Failed to load book data');
-      const data = await response.json();
-      const chapters = Array.isArray(data?.chapters) ? data.chapters : [];
-      const targetChapterNumber = Number(options?.chapterNumber);
-      const hasTargetChapter = Number.isInteger(targetChapterNumber) && targetChapterNumber > 0;
-      const chapterIndex = hasTargetChapter
-        ? Math.max(0, Math.min(chapters.length - 1, targetChapterNumber - 1))
-        : 0;
-      const targetVerseNumber = options?.verseNumber !== undefined && options?.verseNumber !== null
-        ? String(options.verseNumber).trim()
-        : '';
-      const targetChapter = chapters[chapterIndex];
-      const targetVerses = Array.isArray(targetChapter?.verses) ? targetChapter.verses : [];
-      const targetVerse = targetVerseNumber
-        ? targetVerses.find((item, idx) => String(item?.verse || idx + 1) === targetVerseNumber)
-        : null;
-      const loadedBook = {
-        english: data?.book?.english || bookMeta.english,
-        tamil: data?.book?.tamil || bookMeta.tamil,
-        chapters
-      };
-
-      setSelectedBibleBook(loadedBook);
-      setSelectedBibleChapterIndex(chapterIndex);
-      setActiveBibleVerseKey('');
-      setActiveBibleVerseText('');
-      setActiveBibleReference('');
-
-      if (targetVerse) {
-        const verseNo = String(targetVerse?.verse || targetVerseNumber);
-        const cleanText = String(targetVerse?.text || '').trim();
-        if (cleanText) {
-          const reference = `${loadedBook.tamil || loadedBook.english || ''} ${chapterIndex + 1}:${verseNo}`.trim();
-          const key = `${loadedBook.english || ''}-${chapterIndex + 1}-${verseNo}`;
-
-          setActiveBibleVerseKey(key);
-          setActiveBibleVerseText(cleanText);
-          setActiveBibleReference(reference);
-
-          const payload = {
-            type: 'present',
-            text: bibleRefOnlyMode ? '' : cleanText,
-            reference,
-            refOnly: bibleRefOnlyMode,
-            room: roomCode,
-            font: displayFont,
-            fontSize: displayFontSize,
-            name: userNameRef.current || 'Anonymous',
-            deviceCode: deviceCodeRef.current
-          };
-
-          const attemptId = ++presentAttemptRef.current;
-          const sentImmediately = sendPresentationPayload(payload);
-          if (!sentImmediately) {
-            setTimeout(() => {
-              if (presentAttemptRef.current !== attemptId) return;
-              sendPresentationPayload(payload);
-            }, 220);
-          }
-        }
-      }
-
-      return loadedBook;
-    } catch {
-      setBibleError('Failed to load selected book.');
-      return null;
-    } finally {
-      setBibleLoading(false);
-    }
-  };
-
-  const presentBibleVerse = (verseText, verseNumber) => {
+  const presentBibleVerse = useCallback((verseText, verseNumber, book = selectedBibleBook, chapterNumber = selectedBibleChapterIndex + 1) => {
     const cleanText = String(verseText || '').trim();
     if (!cleanText) return;
 
-    const chapterNumber = Number(selectedBibleChapterIndex) + 1;
-    const reference = `${selectedBibleBook?.tamil || selectedBibleBook?.english || ''} ${chapterNumber}:${verseNumber}`.trim();
+    const reference = `${book.tamil || book.english} ${chapterNumber}:${verseNumber}`;
     const payload = {
       type: 'present',
       text: bibleRefOnlyMode ? '' : cleanText,
       reference,
       refOnly: bibleRefOnlyMode,
       room: roomCode,
-      font: displayFont,
+      font: displayFont.fontFamily,
+      fontWeight: displayFont.fontWeight,
       fontSize: displayFontSize,
       name: userNameRef.current || 'Anonymous',
       deviceCode: deviceCodeRef.current
@@ -2064,7 +1976,7 @@ function App() {
 
     setActiveStanza(null);
     setActiveImageId(null);
-    setActiveBibleVerseKey(`${selectedBibleBook?.english || ''}-${chapterNumber}-${verseNumber}`);
+    setActiveBibleVerseKey(`${book.english}-${chapterNumber}-${verseNumber}`);
     setActiveBibleVerseText(cleanText);
     setActiveBibleReference(reference);
 
@@ -2076,7 +1988,43 @@ function App() {
         sendPresentationPayload(payload);
       }, 220);
     }
-  };
+  }, [selectedBibleBook, selectedBibleChapterIndex, bibleRefOnlyMode, roomCode, displayFont, displayFontSize, sendPresentationPayload]);
+
+  const openBibleBook = useCallback(async (book, { chapterNumber = 1, verseNumber } = {}) => {
+    if (!book?.english) return null;
+    const request = ++bibleRequestRef.current;
+    setBibleLoading(true);
+    setBibleError('');
+    try {
+      const response = await fetch(`/bible/${encodeURIComponent(book.english)}.json`);
+      if (!response.ok) throw new Error();
+      const { chapters } = await response.json();
+      if (request !== bibleRequestRef.current) return null;
+      if (!chapters?.length) throw new Error();
+
+      const target = chapterNumber === 'last' ? chapters.length : Number(chapterNumber);
+      const index = Number.isInteger(target) && target > 0 ? Math.min(target, chapters.length) - 1 : 0;
+      const chapter = chapters[index];
+      if (!chapter?.verses?.length) {
+        notify(`Choose a chapter from 1 to ${chapters.length} in ${book.english}.`, 'error');
+        return null;
+      }
+      const verse = verseNumber != null
+        ? chapter.verses.find((item, i) => String(item.verse || i + 1) === String(verseNumber))
+        : null;
+      const loaded = { ...book, chapters };
+      setSelectedBibleBook(loaded);
+      setSelectedBibleChapterIndex(index);
+      resetBibleSelection();
+      if (verse) presentBibleVerse(verse.text, verseNumber, loaded, index + 1);
+      return loaded;
+    } catch {
+      if (request === bibleRequestRef.current) setBibleError(`Could not load ${book.english}. Try again.`);
+      return null;
+    } finally {
+      if (request === bibleRequestRef.current) setBibleLoading(false);
+    }
+  }, [presentBibleVerse, resetBibleSelection]);
 
   const goToBibleChapter = useCallback((nextIndex) => {
     if (!selectedBibleBook) return;
@@ -2084,36 +2032,16 @@ function App() {
     if (!total) return;
     const bounded = Math.max(0, Math.min(total - 1, nextIndex));
     setSelectedBibleChapterIndex(bounded);
-    setActiveBibleVerseKey('');
-    setActiveBibleVerseText('');
-    setActiveBibleReference('');
-  }, [selectedBibleBook]);
+    resetBibleSelection();
+  }, [selectedBibleBook, resetBibleSelection]);
 
-  const handleBibleVerseSelect = (verseNo) => {
-    if (!selectedBibleBook) return;
-    const chapter = selectedBibleBook.chapters?.[selectedBibleChapterIndex];
-    const verses = Array.isArray(chapter?.verses) ? chapter.verses : [];
-    const selected = verses.find((item, idx) => String(item?.verse || idx + 1) === String(verseNo));
-    if (!selected) return;
-
-    const key = `${selectedBibleBook.english || ''}-${selectedBibleChapterIndex + 1}-${String(verseNo)}`;
-    setActiveBibleVerseKey(key);
-    presentBibleVerse(selected?.text || '', String(verseNo));
-    setShowBibleControls(false);
-
-    requestAnimationFrame(() => {
-      const container = bibleVerseListRef.current;
-      if (!container) return;
-      const target = container.querySelector(`[data-verse-key="${key}"]`);
-      if (!target) return;
-      scrollItemIntoList(container, target);
-    });
+  const handleBibleVerseSelect = verseNumber => {
+    const chapter = selectedBibleBook?.chapters[selectedBibleChapterIndex];
+    const verse = chapter?.verses.find((item, i) => String(item.verse || i + 1) === String(verseNumber));
+    if (verse) presentBibleVerse(verse.text, verseNumber);
   };
 
-  useEffect(() => {
-    if (activeTab !== 'bible') return;
-    if (bibleBooks.length > 0) return;
-
+  const loadBibleBooks = useCallback(() => {
     setBibleLoading(true);
     setBibleError('');
 
@@ -2131,6 +2059,7 @@ function App() {
           })).filter(item => item.english)
           : [];
 
+        if (!mapped.length) throw new Error('No books found');
         setBibleBooks(mapped);
       })
       .catch(() => {
@@ -2139,15 +2068,13 @@ function App() {
       .finally(() => {
         setBibleLoading(false);
       });
-  }, [activeTab, bibleBooks.length]);
+  }, []);
 
   useEffect(() => {
-    if (activeTab !== 'bible') return;
-    if (selectedBibleBook) return;
-    if (bibleBooks.length === 0) return;
-
-    openBibleBook(bibleBooks[0]);
-  }, [activeTab, bibleBooks, selectedBibleBook]);
+    if (showHomeCards || activeTab !== 'bible') return;
+    if (!bibleBooks.length) loadBibleBooks();
+    else if (!selectedBibleBook) openBibleBook(bibleBooks[0]);
+  }, [showHomeCards, activeTab, bibleBooks, selectedBibleBook, loadBibleBooks, openBibleBook]);
 
   useEffect(() => {
     if (activeStanza === null || !selectedSong) return;
@@ -2165,7 +2092,8 @@ function App() {
       type: 'present',
       text: activeText,
       room: roomCode,
-      font: displayFont,
+      font: displayFont.fontFamily,
+      fontWeight: displayFont.fontWeight,
       fontSize: displayFontSize,
       name: userNameRef.current || 'Anonymous',
       deviceCode: deviceCodeRef.current
@@ -2177,27 +2105,11 @@ function App() {
   useEffect(() => {
     if (!activeImageId) return;
 
-    const previous = lastImageSizeSyncRef.current;
-    const changed = !previous.initialized || previous.size !== String(displayImageSize);
-    lastImageSizeSyncRef.current = { initialized: true, size: String(displayImageSize) };
-    if (!changed) return;
-
-    const imageItem = uploadedImages.find(item => item.id === activeImageId);
-    if (!imageItem?.dataUrl) return;
-
-    const payload = {
-      type: 'present',
-      imageData: imageItem.dataUrl,
-      imageName: imageItem.name,
-      imageSize: displayImageSize,
-      room: roomCode,
-      text: '',
-      name: userNameRef.current || 'Anonymous',
-      deviceCode: deviceCodeRef.current
-    };
-
-    sendPresentationPayload(payload);
-  }, [displayImageSize, activeImageId, uploadedImages, roomCode, sendPresentationPayload]);
+    const last = lastImageViewRef.current;
+    if (last?.size === displayImageSize && last.position === imagePosition) return;
+    const image = uploadedImages.find(item => item.id === activeImageId);
+    if (image) sendImage(image, imagePosition);
+  }, [displayImageSize, imagePosition, activeImageId, uploadedImages, sendImage]);
 
   useEffect(() => {
     if (!activeBibleVerseKey || !activeBibleVerseText) return;
@@ -2223,7 +2135,8 @@ function App() {
       reference: activeBibleReference,
       refOnly: bibleRefOnlyMode,
       room: roomCode,
-      font: displayFont,
+      font: displayFont.fontFamily,
+      fontWeight: displayFont.fontWeight,
       fontSize: displayFontSize,
       name: userNameRef.current || 'Anonymous',
       deviceCode: deviceCodeRef.current
@@ -2233,6 +2146,9 @@ function App() {
   }, [activeBibleVerseKey, activeBibleVerseText, activeBibleReference, bibleRefOnlyMode, displayFont, displayFontSize, roomCode, sendPresentationPayload]);
 
   const clearScreen = () => {
+    ++presentAttemptRef.current;
+    ++bibleRequestRef.current;
+    setBibleLoading(false);
     setActiveStanza(null);
     setActiveImageId(null);
     setActiveBibleVerseKey('');
@@ -2277,23 +2193,23 @@ function App() {
     const hostToUse = await ensureOfflineServerReady();
 
     if (!hostToUse) {
-      alert('Could not start offline present server. Ensure hotspot/Wi-Fi is active and try again.');
+      notify('Could not start offline present server. Ensure hotspot/Wi-Fi is active and try again.', 'error');
       return;
     }
 
     const resolvedUrl = formatOfflineLink(hostToUse, cleanedServerPort, roomCode, true);
     const shortLink = formatOfflineLink(hostToUse, cleanedServerPort, roomCode, false);
 
-    navigator.clipboard.writeText(resolvedUrl).then(() => {
+    (navigator.clipboard?.writeText(resolvedUrl) ?? Promise.reject()).then(() => {
       setCopiedOfflineLink(true);
       setTimeout(() => setCopiedOfflineLink(false), 2200);
-      alert([
+      notify([
         'Offline Present Link Ready',
         `Type this in browser: ${shortLink}`,
         `Full URL copied: ${resolvedUrl}`
       ].join('\n'));
     }).catch(() => {
-      alert([
+      notify([
         'Offline Present Link',
         `Type this in browser: ${shortLink}`,
         `Full URL: ${resolvedUrl}`
@@ -2312,7 +2228,7 @@ function App() {
           ok: false,
           message: 'Cannot start offline presenter.'
         });
-        alert('Offline present could not start.');
+        notify('Offline present could not start.', 'error');
         return;
       }
 
@@ -2320,11 +2236,11 @@ function App() {
       const shortLink = formatOfflineLink(hostToUse, cleanedServerPort, roomCode, false);
       setOfflineServerStatus({ checking: false, ok: true, message: `Offline presenting ready at ${hostToUse}` });
 
-      navigator.clipboard.writeText(resolvedUrl).catch(() => {});
-      alert([
+      const copied = await navigator.clipboard?.writeText(resolvedUrl).then(() => true).catch(() => false);
+      notify([
         'Offline Present Started',
         `Open in browser: ${shortLink}`,
-        `Copied URL: ${resolvedUrl}`
+        `${copied ? 'Copied URL' : 'URL'}: ${resolvedUrl}`
       ].join('\n'));
     } finally {
       setStartingOfflinePresent(false);
@@ -2379,7 +2295,7 @@ function App() {
   const completeProfileSetup = () => {
     const normalized = profileNameInput.trim();
     if (!normalized) {
-      alert('Please enter your name to continue.');
+      notify('Please enter your name to continue.', 'error');
       return;
     }
     setUserName(normalized);
@@ -2395,11 +2311,13 @@ function App() {
       openBrowserPage();
       return;
     }
+    if (!showHomeCards && activeTab !== tabKey) tabTrail.current.push(activeTab);
     setActiveTab(tabKey);
     setShowHomeCards(false);
   };
 
   const startPresenterFromHome = async () => {
+    if (startingOfflinePresent) return;
     setHomePresentExpanded(true);
     setStartingOfflinePresent(true);
 
@@ -2433,11 +2351,11 @@ function App() {
 
   // ---- Share Link ----
   const handleShareLink = () => {
-    const tvUrl = `${ONLINE_API_BASE}/room/${encodeURIComponent(normalizeRoomCode(roomCode))}`;
-    navigator.clipboard.writeText(tvUrl).then(() => {
+    const tvUrl = onlineTvUrl;
+    (navigator.clipboard?.writeText(tvUrl) ?? Promise.reject()).then(() => {
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 2000);
-    }).catch(() => alert('Could not copy link.'));
+    }).catch(() => notify(`Copy the TV link manually:\n${tvUrl}`, 'error'));
   };
 
   // ---- Browser Import ----
@@ -2469,8 +2387,8 @@ function App() {
     }
 
     setShowBrowser(false);
-    setShowHomeCards(false);
     setActiveStanza(null);
+    setSongQueue({ results: [], index: -1 });
     setSelectedSong({
       id: savedId,
       url: sourceUrl,
@@ -2478,7 +2396,7 @@ function App() {
       stanzas,
       isCached: true
     });
-    window.history.pushState({ appView: 'song' }, '');
+    setShowHomeCards(true);
 
     return { id: savedId, offline: isOffline };
   };
@@ -2488,63 +2406,82 @@ function App() {
     setShowHomeCards(false);
   };
 
-  const closeBrowserPage = () => {
-    setShowBrowser(false);
-    setShowHomeCards(true);
-  };
   // ---- Page Rendering ----
-  if (showSettings) {
-    return (
-      <SettingsPage
-        closeSettingsPage={closeSettingsPage}
-        registerSettingsBackHandler={(fn) => { settingsBackHandlerRef.current = fn; }}
-        userName={userName}
-        setUserName={setUserName}
-        deviceCode={deviceCode}
-        roomCode={roomCode}
-        setRoomCode={setRoomCode}
-        copiedLink={copiedLink}
-        handleShareLink={handleShareLink}
-        presentRoutingMode={presentRoutingMode}
-        setPresentRoutingMode={setPresentRoutingMode}
-        nativeOfflineServer={nativeOfflineServer}
-        offlineTvUrlSimple={offlineTvUrlSimple}
-        autoDetectingLan={autoDetectingLan}
-        serverHost={serverHost}
-        setServerHost={setServerHost}
-        serverPort={serverPort}
-        setServerPort={setServerPort}
-        useLanApi={useLanApi}
-        setUseLanApi={setUseLanApi}
-        apiBase={apiBase}
-        WS_URL={effectiveWsBase}
-        detectedLanHost={detectedLanHost}
-        offlineTvUrl={offlineTvUrl}
-        checkOfflineServer={checkOfflineServer}
-        offlineServerStatus={offlineServerStatus}
-        pendingSyncQueue={pendingSyncQueue}
-        syncState={syncState}
-        runPendingSync={runPendingSync}
-        downloadAllSongsForOffline={downloadAllSongsForOffline}
-        offlineDownloadState={offlineDownloadState}
-        storageState={storageState}
-        nativeFileStorageEnabled={nativeFileStorageEnabled}
-        OFFLINE_STORAGE_FOLDER={OFFLINE_STORAGE_FOLDER}
-        storageUsageSummary={storageUsageSummary}
-        formatBytes={formatBytes}
-        localSnapshotSavedAt={localSnapshotSavedAt}
-        NATIVE_FILE_STORAGE_ENABLED_IN_BUILD={NATIVE_FILE_STORAGE_ENABLED_IN_BUILD}
-        syncProgress={syncProgress}
-      />
-    );
-  }
+  const clearLocalSearchCache = async () => {
+    if (!(await ask('Clear your saved song searches?', 'Clear'))) return;
+    try {
+      localStorage.removeItem('tabSearchState');
+      setSearchReset(n => n + 1);
+      notify('Saved searches cleared.', 'success');
+    } catch {
+      notify('Could not clear saved searches on this device.', 'error');
+    }
+  };
+
+  const settingsPage = showSettings && (
+    <SettingsPage
+      clearLocalSearchCache={clearLocalSearchCache}
+      closeSettingsPage={handleInternalBack}
+      registerSettingsBackHandler={registerSettingsBack}
+      userName={userName}
+      setUserName={value => {
+        setUserName(value);
+        setCustomRoom('');
+      }}
+      deviceCode={deviceCode}
+      roomCode={roomCode}
+      setRoomCode={setCustomRoom}
+      keepAwake={keepAwake}
+      setKeepAwake={setKeepAwake}
+      copiedLink={copiedLink}
+      handleShareLink={handleShareLink}
+      presentRoutingMode={presentRoutingMode}
+      setPresentRoutingMode={setPresentRoutingMode}
+      nativeOfflineServer={nativeOfflineServer}
+      offlineTvUrlSimple={offlineTvUrlSimple}
+      autoDetectingLan={autoDetectingLan}
+      serverHost={serverHost}
+      setServerHost={setServerHost}
+      serverPort={serverPort}
+      setServerPort={setServerPort}
+      useLanApi={useLanApi}
+      setUseLanApi={setUseLanApi}
+      apiBase={apiBase}
+      WS_URL={effectiveWsBase}
+      detectedLanHost={detectedLanHost}
+      offlineTvUrl={offlineTvUrl}
+      checkOfflineServer={checkOfflineServer}
+      offlineServerStatus={offlineServerStatus}
+      pendingSyncQueue={pendingSyncQueue}
+      syncState={syncState}
+      runPendingSync={runPendingSync}
+      downloadAllSongsForOffline={downloadAllSongsForOffline}
+      offlineDownloadState={offlineDownloadState}
+      storageState={storageState}
+      nativeFileStorageEnabled={nativeFileStorageEnabled}
+      OFFLINE_STORAGE_FOLDER={OFFLINE_STORAGE_FOLDER}
+      storageUsageSummary={storageUsageSummary}
+      formatBytes={formatBytes}
+      localSnapshotSavedAt={localSnapshotSavedAt}
+      NATIVE_FILE_STORAGE_ENABLED_IN_BUILD={NATIVE_FILE_STORAGE_ENABLED_IN_BUILD}
+      syncProgress={syncProgress}
+    />
+  );
+
+  // Keep the originating screen mounted so Settings preserves its state.
+  const renderPage = page => (
+    <>
+      <div hidden={showSettings}>{page}</div>
+      {settingsPage}
+    </>
+  );
 
   if (showBrowser) {
-    return (
+    return renderPage(
       <div className="app-container no-header">
         <div className="content-area browser-content-area">
           <div className="section-topbar">
-            <button className="back-btn" onClick={closeBrowserPage}>
+            <button className="back-btn" aria-label="Back" onClick={handleInternalBack}>
               <FaArrowLeft />
             </button>
             <div className="section-title">Browser</div>
@@ -2560,6 +2497,7 @@ function App() {
             </div>
           </div>
           <BrowserPage
+            registerPageBack={registerPageBack}
             apiBase={apiBase}
             onImportSong={handleBrowserImportSong}
           />
@@ -2569,14 +2507,13 @@ function App() {
   }
 
   if (selectedSong) {
-    return (
+    return renderPage(
       <SongPresentationPage
         displayFont={displayFont}
         selectedSong={selectedSong}
         activeStanza={activeStanza}
         isEditingSong={isEditingSong}
         editableStanzas={editableStanzas}
-        setActiveStanza={setActiveStanza}
         setIsEditingSong={setIsEditingSong}
         setEditTitle={setEditTitle}
         setEditableStanzas={setEditableStanzas}
@@ -2584,7 +2521,6 @@ function App() {
         addEditableStanza={addEditableStanza}
         saveEditedSongToDb={saveEditedSongToDb}
         savingEdits={savingEdits}
-        FONTS={FONTS}
         setDisplayFont={setDisplayFont}
         displayFontSize={displayFontSize}
         setDisplayFontSize={setDisplayFontSize}
@@ -2592,8 +2528,8 @@ function App() {
         updateEditableStanza={updateEditableStanza}
         removeEditableStanza={removeEditableStanza}
         clearScreen={clearScreen}
-        onBack={handleSongPageBack}
-        openSettingsPage={openSettingsPage}
+        onBack={handleInternalBack}
+        registerPageBack={registerPageBack}
         songQueue={songQueue}
         onQueueNavigate={(songMetadata, newIndex) => {
           setSongQueue(q => ({ ...q, index: newIndex }));
@@ -2606,9 +2542,8 @@ function App() {
   const selectedBibleChapter = selectedBibleBook?.chapters?.[selectedBibleChapterIndex] || null;
   const bibleVerses = Array.isArray(selectedBibleChapter?.verses) ? selectedBibleChapter.verses : [];
   const bibleChapterNumber = Number(selectedBibleChapter?.chapter || (selectedBibleChapterIndex + 1));
-  const activeBibleVerseNumber = activeBibleVerseKey ? activeBibleVerseKey.split('-').slice(-1)[0] : '';
 
-  return (
+  return renderPage(
     <MainPage
       userName={userName}
       deviceCode={deviceCode}
@@ -2619,11 +2554,12 @@ function App() {
       homePresentExpanded={homePresentExpanded}
       stopPresenterFromHome={stopPresenterFromHome}
       onlineTvUrl={onlineTvUrl}
-      homeOfflineLink={homeOfflineLink}
+      homeOfflineLink={homeOfflineLink.replace(/\/room\/[^/]+$/, '/room/' + roomCode)}
       openHomeCard={openHomeCard}
       openSettingsPage={openSettingsPage}
+      searchReset={searchReset}
       activeTab={activeTab}
-      setShowHomeCards={setShowHomeCards}
+      onBack={handleInternalBack}
       imageInputRef={imageInputRef}
       imageRemoveMode={imageRemoveMode}
       setImageRemoveMode={setImageRemoveMode}
@@ -2633,29 +2569,25 @@ function App() {
       presentImage={presentImage}
       removeUploadedImage={removeUploadedImage}
       handleImageUpload={handleImageUpload}
+      imagePosition={imagePosition}
+      setImagePosition={setImagePosition}
       displayImageSize={displayImageSize}
       setDisplayImageSize={setDisplayImageSize}
+      bibleVerseListRef={bibleVerseListRef}
+      handleBibleVerseSelect={handleBibleVerseSelect}
       bibleLoading={bibleLoading}
       bibleError={bibleError}
       selectedBibleBook={selectedBibleBook}
-      showBibleControls={showBibleControls}
-      setShowBibleControls={setShowBibleControls}
       bibleChapterNumber={bibleChapterNumber}
-      showFontPicker={showFontPicker}
-      setShowFontPicker={setShowFontPicker}
       bibleBooks={bibleBooks}
       openBibleBook={openBibleBook}
       goToBibleChapter={goToBibleChapter}
-      activeBibleVerseNumber={activeBibleVerseNumber}
-      handleBibleVerseSelect={handleBibleVerseSelect}
       bibleVerses={bibleVerses}
-      bibleVerseListRef={bibleVerseListRef}
       selectedBibleChapterIndex={selectedBibleChapterIndex}
       activeBibleVerseKey={activeBibleVerseKey}
       presentBibleVerse={presentBibleVerse}
       bibleRefOnlyMode={bibleRefOnlyMode}
       setBibleRefOnlyMode={setBibleRefOnlyMode}
-      FONTS={FONTS}
       displayFont={displayFont}
       setDisplayFont={setDisplayFont}
       displayFontSize={displayFontSize}
@@ -2676,9 +2608,8 @@ function App() {
       profileNameInput={profileNameInput}
       setProfileNameInput={setProfileNameInput}
       completeProfileSetup={completeProfileSetup}
-      registerBibleBackHandler={(fn) => { bibleBackHandlerRef.current = fn; }}
+      registerPageBack={registerPageBack}
       registerLoadSong={(fn) => { loadSongRef.current = fn; }}
-      onOpenAiBrowser={() => { returningFromAiBrowserRef.current = true; }}
     />
   );
 }

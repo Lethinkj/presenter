@@ -74,6 +74,7 @@
             color: rgba(255, 255, 255, 0.4);
         }
     </style>
+    <link rel="stylesheet" href="/presenter-fonts/fonts.css" />
 </head>
 <body>
 
@@ -233,6 +234,7 @@
             applySize(best);
         }
 
+        document.fonts?.addEventListener('loadingdone', () => autoFit(bannerText));
         window.addEventListener('resize', () => {
             if (document.body.classList.contains('banner-visible')) autoFit(bannerText);
         });

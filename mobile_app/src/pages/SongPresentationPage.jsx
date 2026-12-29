@@ -1,3 +1,5 @@
+import PresenterFontControls from '../PresenterFontControls';
+import { usePageBack } from '../usePageBack';
 import { useState, useRef } from 'react';
 import { useSwipe } from '../useSwipe';
 import { FaArrowLeft, FaCog, FaEdit, FaSave, FaTimes } from 'react-icons/fa';
@@ -15,7 +17,6 @@ export default function SongPresentationPage({
   activeStanza,
   isEditingSong,
   editableStanzas,
-  setActiveStanza,
   setIsEditingSong,
   setEditTitle,
   setEditableStanzas,
@@ -23,7 +24,6 @@ export default function SongPresentationPage({
   addEditableStanza,
   saveEditedSongToDb,
   savingEdits,
-  FONTS,
   setDisplayFont,
   displayFontSize,
   setDisplayFontSize,
@@ -32,11 +32,21 @@ export default function SongPresentationPage({
   removeEditableStanza,
   clearScreen,
   onBack,
-  openSettingsPage,
+  registerPageBack,
   songQueue,
   onQueueNavigate,
 }) {
   const [showPresSettings, setShowPresSettings] = useState(false);
+  usePageBack(registerPageBack, () => {
+    if (showPresSettings) setShowPresSettings(false);
+    else if (isEditingSong) {
+      setEditTitle(selectedSong.title || '');
+      setEditableStanzas([...(selectedSong.stanzas || [])]);
+      setIsEditingSong(false);
+    }
+    else return false;
+    return true;
+  });
   const scrollRef = useRef(null);
 
   const { results, index } = songQueue || {};
@@ -53,9 +63,9 @@ export default function SongPresentationPage({
   const displayStanzas = isEditingSong ? editorStanzas : songStanzas;
 
   return (
-    <div className="app-container presentation-view" style={{ fontFamily: displayFont }}>
+    <div className="app-container presentation-view">
       <div className="app-header presentation-header">
-        <button className="back-btn" onClick={onBack}>
+        <button className="back-btn" aria-label="Back" onClick={onBack}>
           <FaArrowLeft />
         </button>
         <h1 style={{ flex: 1, textAlign: 'left', fontSize: '1.1rem', margin: 0 }}>{safeSelectedSong.title || 'Song'}</h1>
@@ -138,7 +148,7 @@ export default function SongPresentationPage({
               <>
                 <div className="stanza-body">
                   <span className="stanza-number">{i + 1}</span>
-                  <pre className="stanza-text" style={{ fontFamily: displayFont }}>{stanza}</pre>
+                  <pre className="stanza-text" style={displayFont}>{stanza}</pre>
                 </div>
                 {activeStanza === i && <div className="presented-indicator">● On Screen</div>}
               </>
@@ -154,21 +164,7 @@ export default function SongPresentationPage({
             <div className="sheet-handle" />
             <div className="sheet-title">Presentation Settings</div>
 
-            <div className="drawer-section">
-              <div className="drawer-label">Font style</div>
-              <div className="font-chip-row">
-                {(Array.isArray(FONTS) ? FONTS : []).map(f => (
-                  <button
-                    key={f.value}
-                    className={`font-chip${displayFont === f.value ? ' active' : ''}`}
-                    style={{ fontFamily: f.value }}
-                    onClick={() => setDisplayFont(f.value)}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <PresenterFontControls font={displayFont} onChange={setDisplayFont} />
 
             <div className="drawer-section">
               <div className="drawer-label">TV text size</div>

@@ -1,10 +1,12 @@
+import { usePageBack } from '../usePageBack';
+import { notify } from '../feedback';
 import { useState, useEffect, useRef, useCallback } from 'react';
-import Fuse from 'fuse.js';
+import { createSongIndex } from '../utils/tamilSearch';
 import axios from 'axios';
 import { FaSearch, FaPlus, FaSave, FaStar, FaRegStar } from 'react-icons/fa';
 import { supabase } from '../lib/supabase';
 import { initOfflineSqlite, loadOfflineSongs, bulkUpsertOfflineSongs } from '../offlineSqlite';
-import { syncSongs } from '../utils/syncManager';
+import { syncSongs, hasTamilCatalog } from '../utils/syncManager';
 import AddSongModal from './AddSongModal';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -14,14 +16,13 @@ const loadTabSearchState = () => {
     const parsed = JSON.parse(localStorage.getItem('tabSearchState') || '{}');
     return {
       db: parsed.db || '',
-      web: parsed.web || '',
       favorites: parsed.favorites || '',
       images: parsed.images || '',
       bible: parsed.bible || '',
       recents: parsed.recents || '',
     };
   } catch {
-    return { db: '', web: '', favorites: '', images: '', bible: '', recents: '' };
+    return { db: '', favorites: '', images: '', bible: '', recents: '' };
   }
 };
 
@@ -35,69 +36,18 @@ const readJsonLocalStorageSafely = (key, fallback) => {
   }
 };
 
-const normalizeSearchText = (value) =>
-  String(value || '')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+function SongTitle({ title }) {
+  const parts = title.match(/^(.*?\p{Script=Tamil}.*?)\s+(?:[-–—]\s*)?([A-Za-z][^\p{Script=Tamil}]*)$/u);
+  if (!parts) return <p className="song-title">{title}</p>;
+  return (
+    <>
+      <p lang="ta" className="song-title">{parts[1]}</p>
+      <p className="song-title song-alias">{parts[2]}</p>
+    </>
+  );
+}
 
-const levenshteinDistance = (left, right) => {
-  const a = normalizeSearchText(left);
-  const b = normalizeSearchText(right);
-  if (!a) return b.length;
-  if (!b) return a.length;
-  if (a === b) return 0;
-  const prev = new Array(b.length + 1).fill(0).map((_, i) => i);
-  const curr = new Array(b.length + 1).fill(0);
-  for (let i = 1; i <= a.length; i++) {
-    curr[0] = i;
-    for (let j = 1; j <= b.length; j++) {
-      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-    }
-    for (let j = 0; j <= b.length; j++) prev[j] = curr[j];
-  }
-  return prev[b.length];
-};
-
-const similarityPercent = (left, right) => {
-  const a = normalizeSearchText(left);
-  const b = normalizeSearchText(right);
-  if (!a && !b) return 0;
-  if (a === b) return 100;
-  const dist = levenshteinDistance(a, b);
-  const maxLen = Math.max(a.length, b.length) || 1;
-  const base = Math.max(0, Math.round((1 - dist / maxLen) * 100));
-  if (b.length >= 2 && a.startsWith(b)) return Math.max(90, base);
-  if (b.length >= 3 && a.includes(b)) return Math.max(70, base);
-  return base;
-};
-
-const matchRank = (title, query) => {
-  const a = normalizeSearchText(title);
-  const b = normalizeSearchText(query);
-  if (!a || !b) return 0;
-  if (a === b) return 3;
-  if (a.startsWith(b)) return 2;
-  if (a.includes(b)) return 1;
-  return 0;
-};
-
-const rankByRelatedness = (items, query) => {
-  const q = normalizeSearchText(query);
-  if (!q) return items;
-  const scored = items.map(item => ({ ...item, _s: similarityPercent(item.title, q) }));
-  const sorter = (a, b) =>
-    b._s - a._s ||
-    matchRank(b.title, q) - matchRank(a.title, q) ||
-    a.title.length - b.title.length ||
-    a.title.localeCompare(b.title);
-  for (const t of [100, 90, 80, 70, 60, 50]) {
-    const hits = scored.filter(i => i._s >= t);
-    if (hits.length) return hits.sort(sorter).map(({ _s, ...rest }) => rest);
-  }
-  return scored.sort(sorter).map(({ _s, ...rest }) => rest);
-};
+const sameSong = (a, b) => a.id && b.id ? a.id === b.id : a.title === b.title;
 
 const parseUrl = (value) => {
   const raw = String(value || '').trim();
@@ -130,21 +80,21 @@ export default function SongSearchPage({
   setStorageState,
   writeLocalStorage,
   onSongSelect,
-  openSettingsPage,
-  setShowHomeCards,
+  registerPageBack,
   openHomeCard,
   registerLoadSong,
 }) {
   const [tabSearch, setTabSearch] = useState(() => loadTabSearchState());
-  const [results, setResultsRaw] = useState(() => _session.results);
+  const [results, setResultsRaw] = useState(() => _session.tab === activeTab ? _session.results : []);
   const [loading, setLoading] = useState(false);
-  const [selectedLetter, setSelectedLetterRaw] = useState(() => _session.selectedLetter);
+  const [selectedLetter, setSelectedLetterRaw] = useState(() => activeTab === 'db' && _session.tab === 'db' ? _session.selectedLetter : null);
 
-  const setResults = (val) => {
+  const setResults = useCallback((val) => {
     const next = typeof val === 'function' ? val(_session.results) : val;
+    _session.tab = activeTab;
     _session.results = next;
     setResultsRaw(next);
-  };
+  }, [activeTab]);
   const setSelectedLetter = (val) => {
     _session.selectedLetter = val;
     setSelectedLetterRaw(val);
@@ -179,25 +129,25 @@ export default function SongSearchPage({
     setAddTitle('');
     setShowAddModal(true);
   }, [activeTab]);
+  usePageBack(registerPageBack, () => {
+    if (!showAddModal) return false;
+    if (addSaving) return true;
+    setShowAddModal(false);
+    return true;
+  });
   const [savingWebSongs, setSavingWebSongs] = useState({});
 
-  const fuseIndexRef = useRef(null);
-  const fuseReadyRef = useRef(false);
+  const [index, setIndex] = useState(null);
   const searchGenRef = useRef(0);
-  const searchMountedRef = useRef(false);
+  const cancelSearch = useCallback(() => { ++searchGenRef.current; }, []);
+
   const offlineCacheRef = useRef(offlineCache);
   useEffect(() => { offlineCacheRef.current = offlineCache; }, [offlineCache]);
   const handleSongSelectRef = useRef(null);
 
-  const buildFuse = useCallback((items) => {
-    if (!items || items.length === 0) return null;
-    return new Fuse(items, {
-      keys: ['title'],
-      threshold: 0.4,
-      minMatchCharLength: 2,
-      ignoreLocation: true,
-      distance: 200,
-    });
+  const updateIndex = useCallback(items => {
+    const search = createSongIndex(items);
+    setIndex(() => search);
   }, []);
 
   // Persist search state and lists
@@ -205,7 +155,7 @@ export default function SongSearchPage({
   useEffect(() => { writeLocalStorage('worship_favorites', JSON.stringify(favorites), 'favorites'); }, [favorites, writeLocalStorage]);
   useEffect(() => { writeLocalStorage('worship_recent_songs', JSON.stringify(recentSongs), 'recent songs'); }, [recentSongs, writeLocalStorage]);
 
-  // Build Fuse index on web (non-native) by paginating Supabase
+  // On Android, use the titles from the existing sync instead of downloading them twice.
   useEffect(() => {
     if (sqliteEnabled) return;
     let cancelled = false;
@@ -214,20 +164,21 @@ export default function SongSearchPage({
         const PAGE = 1000;
         let all = [], from = 0;
         while (true) {
-          const { data, error } = await supabase.from('songs').select('id, title').order('id').range(from, from + PAGE - 1);
-          if (error || !data || data.length === 0) break;
+          const { data, error } = await supabase.from('songs').select('id, title').eq('is_deleted', false).order('id').range(from, from + PAGE - 1);
+          if (error) throw error;
+          if (cancelled) return;
+          if (!data?.length) break;
           all = all.concat(data);
           if (data.length < PAGE) break;
           from += PAGE;
         }
         if (!cancelled && all.length > 0) {
-          fuseIndexRef.current = buildFuse(all);
-          fuseReadyRef.current = true;
+          updateIndex(all);
         }
       } catch (e) { console.error('[Fuse] Failed to build index:', e); }
     })();
     return () => { cancelled = true; };
-  }, [buildFuse, sqliteEnabled]);
+  }, [updateIndex, sqliteEnabled]);
 
   // Init SQLite + background sync on native
   useEffect(() => {
@@ -243,8 +194,7 @@ export default function SongSearchPage({
           const map = {};
           for (const song of songs) map[song.id] = song;
           setOfflineCache(map);
-          fuseIndexRef.current = buildFuse(songs);
-          fuseReadyRef.current = true;
+          if (hasTamilCatalog() || !navigator.onLine) updateIndex(songs);
         } else {
           const localList = Object.values(offlineCacheRef.current || {});
           if (localList.length) await bulkUpsertOfflineSongs(localList);
@@ -252,7 +202,9 @@ export default function SongSearchPage({
         setStorageState(prev => ({ ...prev, loaded: true, directory: 'SQLite', permission: 'app-data-only', lastError: '' }));
 
         if (!cancelled) {
-          const progressHandler = ({ phase, downloaded, total }) => {
+          const progressHandler = ({ phase, downloaded, total, titles }) => {
+            if (cancelled) return;
+            if (titles) updateIndex(titles);
             const messages = {
               counting: 'Checking for updates...', checking: 'Checking for updates...',
               downloading: total ? `Downloading ${downloaded}/${total}...` : `Downloading ${downloaded}...`,
@@ -265,9 +217,8 @@ export default function SongSearchPage({
             const { songs: synced, stats } = await syncSongs(supabase, { onProgress: progressHandler });
             if (cancelled) return;
             setSyncProgress({ active: false, phase: 'done', downloaded: 0, total: null, message: '' });
-            if (synced.length > 0) {
-              fuseIndexRef.current = buildFuse(synced);
-              fuseReadyRef.current = true;
+            if (synced.length > 0 && !stats.failed) {
+              updateIndex(synced);
               const map = {};
               for (const song of synced) map[song.id] = song;
               setOfflineCache(map);
@@ -276,6 +227,7 @@ export default function SongSearchPage({
               console.log(`[Sync] +${stats.added} updated:${stats.updated} deleted:${stats.deleted}`);
           } catch (syncErr) {
             if (!cancelled) {
+              if (!hasTamilCatalog() && songs.length) updateIndex(songs);
               setSyncProgress({ active: false, phase: 'error', downloaded: 0, total: null, message: '' });
               console.error('[Sync] Background sync failed:', syncErr?.message || syncErr);
             }
@@ -287,90 +239,65 @@ export default function SongSearchPage({
       }
     })();
     return () => { cancelled = true; };
-  }, [sqliteEnabled, buildFuse, setOfflineCache, setStorageState]);
+  }, [sqliteEnabled, updateIndex, setOfflineCache, setStorageState]);
 
   // ── Search ──────────────────────────────────────────────────────────────────
 
   const handleSearch = useCallback(async () => {
     const searchQuery = tabSearch[activeTab] || '';
-    if (activeTab === 'favorites') { setResults(favorites); return; }
-    if (activeTab === 'recents') {
-      if (!searchQuery.trim()) { setResults(recentSongs); return; }
-      const tokens = searchQuery.toLowerCase().split(/\s+/).filter(Boolean);
-      const filtered = recentSongs.filter(item =>
-        tokens.every(t => String(item.title || '').toLowerCase().includes(t))
-      );
-      setResults(rankByRelatedness(filtered, searchQuery));
+    if (activeTab === 'favorites' || activeTab === 'recents') {
+      const songs = activeTab === 'favorites' ? favorites : recentSongs;
+      if (!searchQuery.trim()) { setResults(songs); return; }
+      setResults(createSongIndex(songs)(searchQuery, { limit: songs.length }));
       return;
     }
-    if (!searchQuery.trim()) { setResults([]); return; }
+    if (activeTab !== 'db') return;
+    const query = selectedLetter || searchQuery.trim();
+    if (!query) { setLoading(false); setResults([]); return; }
     const gen = ++searchGenRef.current;
     setLoading(true);
-    setResults([]);
-    setSelectedLetter(null);
-    const safeSet = (items) => { if (searchGenRef.current === gen) setResults(items); };
+    const show = items => {
+      if (gen === searchGenRef.current) {
+        setResults(items.map(({ id, title }) => ({ id, title, source: 'db' })));
+      }
+    };
     try {
-      if (activeTab === 'db') {
-        if (fuseReadyRef.current) {
-          const hits = fuseIndexRef.current.search(searchQuery, { limit: 100 });
-          safeSet(hits.map(r => ({ id: r.item.id, title: r.item.title, source: 'db' })));
-        } else {
-          const { data, error } = await supabase.from('songs').select('id, title').ilike('title', `${searchQuery.trim()}%`).limit(100);
-          if (error) throw error;
-          safeSet((data || []).map(item => ({ id: item.id, title: item.title, source: 'db' })));
-        }
+      if (index) {
+        show(index(query, { letter: !!selectedLetter }));
       } else {
-        const res = await axios.get(`${apiBase}/search?q=${encodeURIComponent(searchQuery)}`);
-        safeSet(rankByRelatedness(res.data.map(i => ({ url: i.url, title: i.title, source: 'web' })), searchQuery).slice(0, 100));
+        const { data, error } = await supabase.from('songs').select('id, title')
+          .eq('is_deleted', false).ilike('title', query + '%').order('title').limit(100);
+        if (error) throw error;
+        show(data || []);
       }
-    } catch (err) {
-      console.error('Search error:', err);
-      if (activeTab === 'db') {
-        if (fuseReadyRef.current) {
-          const hits = fuseIndexRef.current.search(searchQuery, { limit: 100 });
-          safeSet(hits.map(r => ({ id: r.item.id, title: r.item.title, source: 'db', offline: true })));
-        } else {
-          const cachedSongs = Object.values(offlineCacheRef.current || {});
-          if (cachedSongs.length > 0) {
-            const fb = buildFuse(cachedSongs);
-            safeSet(fb.search(searchQuery, { limit: 100 }).map(r => ({ id: r.item.id, title: r.item.title, source: 'db', offline: true })));
-          }
-        }
-      } else {
-        alert('Search failed. Check connection.');
-      }
-    } finally { setLoading(false); }
-  }, [activeTab, tabSearch, favorites, recentSongs, apiBase, buildFuse]);
+    } catch {
+      const cached = Object.values(offlineCacheRef.current || {});
+      show(createSongIndex(cached)(query, { letter: !!selectedLetter }));
+      if (!cached.length && gen === searchGenRef.current) notify('Song search failed. Check your connection.', 'error');
+    } finally {
+      if (gen === searchGenRef.current) setLoading(false);
+    }
+  }, [activeTab, tabSearch, favorites, recentSongs, index, selectedLetter, setResults]);
 
-  const handleLetterFilter = async (letter) => {
+  const handleLetterFilter = letter => {
+    cancelSearch();
     setSelectedLetter(letter);
     setTabSearch(prev => ({ ...prev, db: '' }));
-    setLoading(true);
-    setResults([]);
-    try {
-      const { data, error } = await supabase.from('songs').select('id, title').ilike('title', `${letter}%`).order('title', { ascending: true }).limit(100);
-      if (error) throw error;
-      setResults(data.map(item => ({ id: item.id, title: item.title, source: 'db' })));
-    } catch {
-      const matches = Object.values(offlineCacheRef.current || {}).filter(s => s.title.toUpperCase().startsWith(letter));
-      setResults(matches.map(item => ({ id: item.id, title: item.title, source: 'db', offline: true })));
-    } finally { setLoading(false); }
   };
 
   // Auto-refresh favorites/recents when tab or data changes
   useEffect(() => {
     if (activeTab === 'favorites' || activeTab === 'recents') handleSearch();
-  }, [activeTab, favorites, recentSongs]);
+  }, [activeTab, handleSearch]);
 
   // Live debounced search on DB tab
   useEffect(() => {
-    if (!searchMountedRef.current) { searchMountedRef.current = true; return; }
-    if (activeTab !== 'db' || selectedLetter) return;
+    if (activeTab !== 'db') return;
     const query = tabSearch.db || '';
-    if (!query.trim()) { setResults([]); return; }
-    const timer = setTimeout(() => handleSearch(), 220);
-    return () => clearTimeout(timer);
-  }, [activeTab, tabSearch.db, selectedLetter]);
+    if (!selectedLetter && !query.trim()) { setLoading(false); setResults([]); return; }
+    const timer = setTimeout(() => handleSearch(), selectedLetter ? 0 : 220);
+    return () => { clearTimeout(timer); cancelSearch(); };
+  }, [activeTab, tabSearch.db, selectedLetter, handleSearch, setResults, cancelSearch]);
 
   // ── Song Select ─────────────────────────────────────────────────────────────
 
@@ -401,11 +328,10 @@ export default function SongSearchPage({
         const res = await axios.get(`${apiBase}/lyrics?url=${encodeURIComponent(songMetadata.url)}`);
         onSongSelect({ url: songMetadata.url, title: songMetadata.title, stanzas: res.data, isCached: false }, queueResults, queueIndex);
       }
-      window.history.pushState({ appView: 'song' }, '');
     } catch {
       const cached = offlineCache[songMetadata.id];
       if (cached) onSongSelect({ id: cached.id, title: cached.title, stanzas: cached.stanzas, isCached: true }, queueResults, queueIndex);
-      else alert('Error fetching lyrics. Song not available offline.');
+      else notify('Error fetching lyrics. Song not available offline.', 'error');
     } finally { setLoading(false); }
   };
 
@@ -422,7 +348,7 @@ export default function SongSearchPage({
         const keywordParam = u.searchParams.get('keyword');
         if (songParam) title = songParam.replace(/\+/g, ' ').trim();
         else if (keywordParam) title = keywordParam.replace(/\+/g, ' ').trim();
-      } catch {}
+      } catch { /* Use the domain as the fallback title. */ }
       if (!title) title = getWebDomain(q);
       handleSongSelect({ url: q, title, source: 'web' }, 0);
     } else {
@@ -447,16 +373,16 @@ export default function SongSearchPage({
         setOfflineCache(prev => ({ ...prev, [newId]: entry }));
         upsertOfflineSongSqlite(entry);
       }
-      alert(`Saved "${songItem.title}" to DB.`);
+      notify(`Saved "${songItem.title}" to DB.`, 'success');
     } catch (err) {
-      alert('Save to DB failed: ' + (err.response?.data?.details || err.message));
+      notify('Save to DB failed: ' + (err.response?.data?.details || err.message), 'error');
     } finally { setSavingWebSongs(prev => ({ ...prev, [key]: false })); }
   };
 
   const toggleFavorite = (e, songItem) => {
     e.stopPropagation();
-    const isFav = favorites.some(f => f.title === songItem.title);
-    setFavorites(isFav ? favorites.filter(f => f.title !== songItem.title) : [...favorites, songItem]);
+    const isFav = favorites.some(f => sameSong(f, songItem));
+    setFavorites(isFav ? favorites.filter(f => !sameSong(f, songItem)) : [...favorites, songItem]);
   };
 
   // ── Add Song ────────────────────────────────────────────────────────────────
@@ -482,11 +408,11 @@ export default function SongSearchPage({
       setOfflineCache(prev => ({ ...prev, [newId]: entry }));
       upsertOfflineSongSqlite(entry);
       setShowAddModal(false);
-      alert(`"${addTitle.trim()}" saved with ${stanzas.length} stanza(s)!`);
+      notify(`"${addTitle.trim()}" saved with ${stanzas.length} stanza(s)!`, 'success');
     } catch {
       const localId = persistLocallyAndQueue({ title: addTitle.trim(), stanzas, sourceUrl: null, songId: null, forceUpdate: false });
       setShowAddModal(false); setAddError('');
-      alert(`Saved offline as ${localId}. Will sync when connection is available.`);
+      notify(`Saved offline as ${localId}. Will sync when connection is available.`, 'success');
     } finally { setAddSaving(false); }
   };
 
@@ -500,10 +426,10 @@ export default function SongSearchPage({
             <input
               id="song-search-input"
               type="text"
-              className="search-input"
-              placeholder={`Search ${activeTab === 'db' ? 'Database' : activeTab === 'web' ? 'Web' : activeTab === 'recents' ? 'Recents' : 'Favorites'}...`}
+              className="search-input" aria-label="Song title"
+              placeholder="பாடல் தேடல் · Tamil / Tanglish"
               value={tabSearch[activeTab] || ''}
-              onChange={e => setTabSearch(prev => ({ ...prev, [activeTab]: e.target.value }))}
+              onChange={e => { cancelSearch(); setSelectedLetter(null); setTabSearch(prev => ({ ...prev, [activeTab]: e.target.value })); }}
               onKeyDown={e => e.key === 'Enter' && handleSearchOrUrl()}
             />
             {!!(tabSearch[activeTab] || '') && (
@@ -512,9 +438,9 @@ export default function SongSearchPage({
               </button>
             )}
           </div>
-          <button className="btn" onClick={handleSearchOrUrl} disabled={loading}><FaSearch /></button>
+          <button className="btn" aria-label="Search" onClick={handleSearchOrUrl} disabled={loading}><FaSearch /></button>
           {activeTab === 'db' && (
-            <button className="add-btn" onClick={openAddModal} title="Add Song"><FaPlus /></button>
+            <button className="add-btn" aria-label="Add song" onClick={openAddModal} title="Add Song"><FaPlus /></button>
           )}
         </div>
 
@@ -527,12 +453,12 @@ export default function SongSearchPage({
 
         {activeTab === 'db' && (
           <div className="az-filter">
-            {['ALL', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')].map(letter => (
+            {['ALL', ...'அஆஇஈஉஊஎஏஐஒஓஔகஙசஞடணதநபமயரலவழளறனஜஷஸஹ', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(letter => (
               <button
                 key={letter}
                 className={`az-btn ${selectedLetter === letter ? 'active' : ''}`}
                 onClick={() => {
-                  if (letter === 'ALL') { setSelectedLetter(null); setResults([]); setTabSearch(prev => ({ ...prev, db: '' })); }
+                  if (letter === 'ALL') { cancelSearch(); setSelectedLetter(null); setResults([]); setTabSearch(prev => ({ ...prev, db: '' })); }
                   else handleLetterFilter(letter);
                 }}
               >{letter}</button>
@@ -549,12 +475,12 @@ export default function SongSearchPage({
             <div className="result-count">{results.length} song{results.length !== 1 ? 's' : ''} found</div>
             <div className="song-list">
               {results.map((item, index) => {
-                const isFav = favorites.some(f => f.title === item.title);
+                const isFav = favorites.some(f => sameSong(f, item));
                 return (
                   <div key={index} className="song-card" onClick={() => handleSongSelect(item, index)}>
                     <span className="song-card-number">{index + 1}</span>
                     <div className="song-card-info">
-                      <p className="song-title">{item.title}</p>
+                      <SongTitle title={item.title} />
                       <div className="song-meta">
                         {item.language && <span className="lang-badge">{item.language}</span>}
                         {item.source === 'web' && (
@@ -582,6 +508,13 @@ export default function SongSearchPage({
           </>
         )}
 
+        {!loading && !results.length && !tabSearch[activeTab] && !selectedLetter && (
+          <div className="empty-state">
+            {activeTab === 'db' && <p>தமிழ் அல்லது Tanglish · இயேசு / yesu</p>}
+            {activeTab === 'favorites' && <p>Tap the star on a song to save it here.</p>}
+            {activeTab === 'recents' && <p>Songs you open will appear here.</p>}
+          </div>
+        )}
         {!loading && results.length === 0 && (tabSearch[activeTab] || '') && !selectedLetter && (
           <div className="empty-state">
             <FaSearch size={28} style={{ opacity: 0.3, marginBottom: 10 }} />

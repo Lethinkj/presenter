@@ -5,26 +5,31 @@ export default function ProfileSetupModal({
   deviceCode
 }) {
   return (
-    <div className="modal-overlay" onClick={e => e.stopPropagation()}>
-      <div className="modal" onClick={e => e.stopPropagation()}>
-        <h2 className="modal-title">Welcome</h2>
-        <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginTop: 0 }}>
-          Enter your name for this device. A unique device code is generated automatically.
-        </p>
-        <input
-          className="modal-input"
-          placeholder="Your Name"
-          value={profileNameInput}
-          onChange={e => setProfileNameInput(e.target.value)}
-        />
-        {!!profileNameInput && <button className="text-clear-btn inline-clear-btn" onClick={() => setProfileNameInput('')}>Clear</button>}
-        <p style={{ color: 'var(--text-secondary)', fontSize: '0.8rem' }}>
-          Device Code: {deviceCode}
-        </p>
-        <div className="modal-actions">
-          <button className="btn-save" onClick={completeProfileSetup}>Continue</button>
+    <div className="modal-overlay profile-overlay">
+      <form className="profile-setup" role="dialog" aria-modal="true" aria-labelledby="profile-heading"
+        onSubmit={event => { event.preventDefault(); completeProfileSetup(); }}>
+        <div className="profile-brand">
+          <img src="/logo.png" alt="WorshipCast" className="profile-logo" />
         </div>
-      </div>
+        <h2 className="modal-title" id="profile-heading">Welcome</h2>
+        <label htmlFor="profile-name">Your name</label>
+        <div className="input-clear-wrap">
+          <input
+            id="profile-name"
+            className="modal-input"
+            placeholder="Your Name"
+            autoComplete="name"
+            enterKeyHint="done"
+            value={profileNameInput}
+            onChange={e => setProfileNameInput(e.target.value)}
+          />
+          {profileNameInput && (
+            <button type="button" className="text-clear-btn" onClick={() => setProfileNameInput('')}>Clear</button>
+          )}
+        </div>
+        <p>Device code · {deviceCode}</p>
+        <button type="submit" className="primary-action">Continue</button>
+      </form>
     </div>
   );
 }

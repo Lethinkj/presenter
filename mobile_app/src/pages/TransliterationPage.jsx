@@ -1,3 +1,5 @@
+import { notify } from '../feedback';
+import { usePageBack } from '../usePageBack';
 import { useState, useCallback, useEffect } from 'react';
 import { FaCopy, FaSave, FaExchangeAlt, FaRobot, FaEdit } from 'react-icons/fa';
 
@@ -20,13 +22,18 @@ function buildAiPrompt(language, direction, text) {
   return `Transliterate these ${langName} song lyrics into English letters (${romanName}).\nUse singer-friendly romanization — e.g. "naan", "kaadhal", "unnai" — not academic notation like ā or ṭ.\nReturn only the transliteration, preserving line breaks. No explanations.\n\nLyrics:\n${text}`;
 }
 
-export default function TransliterationPage({ openHomeCard, onOpenAiBrowser }) {
+export default function TransliterationPage({ openHomeCard, registerPageBack }) {
   const [language, setLanguage]     = useState('tamil');
   const [direction, setDirection]   = useState('roman-to-native');
   const [inputText, setInputText]   = useState('');
   const [outputText, setOutputText] = useState('');
   const [copyMsg, setCopyMsg]       = useState('');
   const [showPaste, setShowPaste]   = useState(false);
+  usePageBack(registerPageBack, () => {
+    if (!showPaste) return false;
+    setShowPaste(false);
+    return true;
+  });
   const [pasteText, setPasteText]   = useState('');
   const [error, setError]           = useState('');
 
@@ -47,10 +54,9 @@ export default function TransliterationPage({ openHomeCard, onOpenAiBrowser }) {
     const url = app === 'claude'
       ? `https://claude.ai/new?q=${encoded}`
       : `https://chatgpt.com/?prompt=${encoded}`;
-    onOpenAiBrowser?.();
     window.open(url, '_blank');
     setShowPaste(true);
-  }, [inputText, language, direction, onOpenAiBrowser]);
+  }, [inputText, language, direction]);
 
   useEffect(() => {
     if (!showPaste) return;
@@ -84,10 +90,10 @@ export default function TransliterationPage({ openHomeCard, onOpenAiBrowser }) {
 
   const handleCopy = () => {
     if (!outputText) return;
-    navigator.clipboard.writeText(outputText).then(() => {
+    (navigator.clipboard?.writeText(outputText) ?? Promise.reject()).then(() => {
       setCopyMsg('Copied!');
       setTimeout(() => setCopyMsg(''), 1800);
-    });
+    }).catch(() => notify('Could not copy the converted lyrics.', 'error'));
   };
 
   const handleSave = () => {
@@ -111,7 +117,6 @@ export default function TransliterationPage({ openHomeCard, onOpenAiBrowser }) {
     <div style={{
       flex: 1, minHeight: 0,
       display: 'flex', flexDirection: 'column',
-      paddingTop: 'calc(var(--safe-top) + 4rem)',
     }}>
 
       {/* ── Scrollable body ── */}
@@ -123,11 +128,12 @@ export default function TransliterationPage({ openHomeCard, onOpenAiBrowser }) {
             {/* Language + direction */}
             <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
               <select
+                aria-label="Language"
                 id="lyrics-language"
                 value={language}
                 onChange={e => setLanguage(e.target.value)}
                 style={{
-                  flex: 1, padding: '9px 10px',
+                  flex: 1, minWidth: 0, padding: '9px 10px',
                   background: 'var(--bg-card)', color: 'var(--text-primary)',
                   border: '1px solid var(--border-color)', borderRadius: 10,
                   fontSize: '0.88rem',

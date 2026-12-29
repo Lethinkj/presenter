@@ -2,8 +2,9 @@ import {
   FaArrowLeft,
   FaBook,
   FaCompass,
-  FaDatabase,
-  FaGlobe,
+  FaMusic,
+  FaTv,
+  FaChevronRight,
   FaHistory,
   FaImage,
   FaStickyNote,
@@ -33,7 +34,7 @@ export default function MainPage({
   homeOfflineLink,
   openHomeCard,
   activeTab,
-  setShowHomeCards,
+  onBack,
   imageInputRef,
   imageRemoveMode,
   setImageRemoveMode,
@@ -43,29 +44,25 @@ export default function MainPage({
   presentImage,
   removeUploadedImage,
   handleImageUpload,
+  imagePosition,
+  setImagePosition,
   displayImageSize,
   setDisplayImageSize,
+  bibleVerseListRef,
+  handleBibleVerseSelect,
   bibleLoading,
   bibleError,
   selectedBibleBook,
-  showBibleControls,
-  setShowBibleControls,
   bibleChapterNumber,
-  showFontPicker,
-  setShowFontPicker,
   bibleBooks,
   openBibleBook,
   goToBibleChapter,
-  activeBibleVerseNumber,
-  handleBibleVerseSelect,
   bibleVerses,
-  bibleVerseListRef,
   selectedBibleChapterIndex,
   activeBibleVerseKey,
   presentBibleVerse,
   bibleRefOnlyMode,
   setBibleRefOnlyMode,
-  FONTS,
   displayFont,
   setDisplayFont,
   displayFontSize,
@@ -85,20 +82,18 @@ export default function MainPage({
   setProfileNameInput,
   completeProfileSetup,
   openSettingsPage,
-  registerBibleBackHandler,
-  onOpenAiBrowser,
+  registerPageBack,
+  searchReset,
 }) {
   const homeCards = [
-    { key: 'db', label: 'DB Search', icon: <FaDatabase /> },
-    { key: 'web', label: 'Web Search', icon: <FaGlobe /> },
-    { key: 'browser', label: 'Browser', icon: <FaCompass /> },
+    { key: 'db', label: 'Songs', icon: <FaMusic /> },
     { key: 'bible', label: 'Bible', icon: <FaBook /> },
     { key: 'favorites', label: 'Favorites', icon: <FaStar /> },
     { key: 'recents', label: 'Recents', icon: <FaHistory /> },
     { key: 'images', label: 'Images', icon: <FaImage /> },
     { key: 'notes', label: 'Notes', icon: <FaStickyNote /> },
-    { key: 'transliterate', label: 'Lyrics Convert', icon: <FaLanguage /> },
-    { key: 'settings', label: 'Settings', icon: <FaCog /> }
+    { key: 'transliterate', label: 'Convert lyrics', icon: <FaLanguage /> },
+    { key: 'browser', label: 'Browser', icon: <FaCompass /> },
   ];
 
   return (
@@ -107,20 +102,21 @@ export default function MainPage({
         <div className="app-header home-header">
           <div className="home-header-row">
             <div className="brand-header">
-              <img src="/logo.png" alt="WorshipCast logo" className="brand-logo" />
+              <img src="/mark.png" alt="WorshipCast logo" className="brand-logo" />
               <h1>WorshipCast</h1>
             </div>
             <button
               className="settings-icon-btn"
               onClick={() => openHomeCard('settings')}
-              title="Settings"
+              aria-label="Settings" title="Settings"
               type="button"
             >
               <FaCog />
             </button>
           </div>
           <div className="home-welcome">
-            Welcome, {userName || 'Anonymous'} | Device: {deviceCode}
+            <span>{userName || 'Anonymous'}</span>
+            <span>Device {deviceCode}</span>
           </div>
           {!isOnline && (
             <span className="offline-chip"><FaWifi style={{ marginRight: 4 }} />Offline</span>
@@ -129,63 +125,76 @@ export default function MainPage({
       )}
 
       {showHomeCards ? (
-        <div className="content-area">
-          <div className="home-present-panel">
-            <button
-              className="btn-save"
-              onClick={startPresenterFromHome}
-              disabled={startingOfflinePresent}
-            >
-              {startingOfflinePresent ? 'Starting...' : 'Start Presenter'}
-            </button>
-            {homePresentExpanded && (
-              <>
-                <button className="btn-save" onClick={stopPresenterFromHome}>
-                  Stop Presenter
-                </button>
-                <div className="home-present-link">Online Present: {onlineTvUrl}</div>
-                <div className="home-present-link">Offline Present: {homeOfflineLink || 'Not ready yet'}</div>
-              </>
-            )}
-          </div>
-          <div className="home-cards-grid">
-            {homeCards.map(card => (
+        <main className="content-area home-body">
+          <section className="presenter-panel">
+            <div className="presenter-row">
+              <span><FaTv /> Presenter</span>
               <button
-                key={card.key}
-                className="home-card"
-                onClick={() => openHomeCard(card.key)}
+                className={homePresentExpanded ? 'stop-presenter' : 'primary-action'}
+                onClick={homePresentExpanded ? stopPresenterFromHome : startPresenterFromHome}
+                disabled={startingOfflinePresent}
               >
+                {startingOfflinePresent ? 'Starting…' : homePresentExpanded ? 'Stop Presenter' : 'Start Presenter'}
+              </button>
+            </div>
+            {homePresentExpanded && (
+              <div className="presenter-links">
+                <div>Online TV <a href={onlineTvUrl} target="_blank" rel="noreferrer">{onlineTvUrl}</a></div>
+                {homeOfflineLink
+                  ? <div>Offline TV <a href={homeOfflineLink} target="_blank" rel="noreferrer">{homeOfflineLink}</a></div>
+                  : <span>{startingOfflinePresent ? 'Connecting…' : 'Offline TV unavailable'}</span>}
+              </div>
+            )}
+          </section>
+          <nav className="home-cards-grid" aria-label="Main">
+            {homeCards.map(card => (
+              <button key={card.key} className="home-card" onClick={() => openHomeCard(card.key)}>
                 <span className="home-card-icon">{card.icon}</span>
                 <span className="home-card-label">{card.label}</span>
+                <FaChevronRight className="home-chevron" />
               </button>
             ))}
-          </div>
-        </div>
+          </nav>
+        </main>
       ) : (
         <div className={`content-area ${activeTab === 'bible' ? 'bible-content-area' : ''} ${activeTab !== 'bible' && activeTab !== 'images' ? 'song-content-area' : ''}`}>
           <div className="section-topbar">
             <div className="section-back-title">
-              <button className="back-btn" onClick={() => setShowHomeCards(true)}>
+              <button className="back-btn" aria-label="Back" onClick={onBack}>
                 <FaArrowLeft />
               </button>
-              <div className="section-title">{homeCards.find(c => c.key === activeTab)?.label || 'Section'}</div>
+              <div className="section-title">{homeCards.find(c => c.key === activeTab)?.label}</div>
             </div>
             <div className="section-actions">
+              {activeTab === 'bible' && (
+                <button
+                  type="button"
+                  className="bible-ref-switch"
+                  role="switch"
+                  aria-label="Reference only"
+                  aria-checked={bibleRefOnlyMode}
+                  onClick={() => setBibleRefOnlyMode(previous => !previous)}
+                >
+                  Ref only
+                  <span className={`toggle-switch${bibleRefOnlyMode ? ' on' : ''}`}>
+                    <span className="toggle-thumb" />
+                  </span>
+                </button>
+              )}
               {activeTab === 'bible' && !!activeBibleVerseKey && (
                 <button
-                  className="settings-icon-btn top-settings-btn"
+                  className="mini-clear-btn"
                   onClick={clearScreen}
-                  title="Clear screen"
+                  title="Clear screen" aria-label="Clear screen"
                   type="button"
-                  style={{ color: 'var(--error-color)', background: 'rgba(239,68,68,0.15)', borderColor: 'rgba(239,68,68,0.35)',borderRadius: 50 }}
                 >
-                  <FaStop />
+                  <FaStop /> Clear
                 </button>
               )}
               <button
                 className="settings-icon-btn top-settings-btn"
                 onClick={openSettingsPage}
-                title="Settings"
+                aria-label="Settings" title="Settings"
                 type="button"
               >
                 <FaCog />
@@ -203,19 +212,23 @@ export default function MainPage({
               presentImage={presentImage}
               removeUploadedImage={removeUploadedImage}
               handleImageUpload={handleImageUpload}
+              imagePosition={imagePosition}
+              setImagePosition={setImagePosition}
               displayImageSize={displayImageSize}
               setDisplayImageSize={setDisplayImageSize}
             />
           )}
 
-          {activeTab === 'notes' && <NotesPage />}
+          {activeTab === 'notes' && <NotesPage onBack={onBack} registerPageBack={registerPageBack} />}
 
           {activeTab === 'transliterate' && (
-            <TransliterationPage openHomeCard={openHomeCard} onOpenAiBrowser={onOpenAiBrowser} />
+            <TransliterationPage openHomeCard={openHomeCard} registerPageBack={registerPageBack} />
           )}
 
           {activeTab === 'bible' && (
             <BiblePage
+              bibleVerseListRef={bibleVerseListRef}
+              handleBibleVerseSelect={handleBibleVerseSelect}
               bibleLoading={bibleLoading}
               bibleError={bibleError}
               selectedBibleBook={selectedBibleBook}
@@ -223,27 +236,22 @@ export default function MainPage({
               bibleBooks={bibleBooks}
               openBibleBook={openBibleBook}
               goToBibleChapter={goToBibleChapter}
-              activeBibleVerseNumber={activeBibleVerseNumber}
-              handleBibleVerseSelect={handleBibleVerseSelect}
               bibleVerses={bibleVerses}
-              bibleVerseListRef={bibleVerseListRef}
               selectedBibleChapterIndex={selectedBibleChapterIndex}
               activeBibleVerseKey={activeBibleVerseKey}
               presentBibleVerse={presentBibleVerse}
-              FONTS={FONTS}
               displayFont={displayFont}
               setDisplayFont={setDisplayFont}
               displayFontSize={displayFontSize}
               setDisplayFontSize={setDisplayFontSize}
               clearScreen={clearScreen}
-              bibleRefOnlyMode={bibleRefOnlyMode}
-              setBibleRefOnlyMode={setBibleRefOnlyMode}
-              registerBibleBackHandler={registerBibleBackHandler}
+              registerPageBack={registerPageBack}
             />
           )}
 
           {activeTab !== 'images' && activeTab !== 'bible' && activeTab !== 'notes' && activeTab !== 'transliterate' && (
             <SongSearchPage
+              key={searchReset}
               activeTab={activeTab}
               apiBase={apiBase}
               sqliteEnabled={sqliteEnabled}
@@ -254,8 +262,7 @@ export default function MainPage({
               setStorageState={setStorageState}
               writeLocalStorage={writeLocalStorage}
               onSongSelect={onSongSelect}
-              openSettingsPage={openSettingsPage}
-              setShowHomeCards={setShowHomeCards}
+              registerPageBack={registerPageBack}
               openHomeCard={openHomeCard}
               registerLoadSong={registerLoadSong}
             />

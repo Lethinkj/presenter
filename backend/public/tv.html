@@ -75,6 +75,7 @@
         }
 
         .presented-image {
+            flex: none;
             max-width: 98%;
             max-height: 98%;
             width: auto;
@@ -140,6 +141,7 @@
             visibility: hidden;
         }
     </style>
+    <link rel="stylesheet" href="/presenter-fonts/fonts.css" />
 </head>
 <body>
 
@@ -243,7 +245,8 @@ requestWakeLock().then(acquired => {
 
         // Extract room ID from URL query params
         const urlParams = new URLSearchParams(window.location.search);
-        const roomId = normalizeRoomCode(urlParams.get('room') || 'default');
+        const pathRoom = location.pathname.match(/^\/room\/([^/]+)/i)?.[1];
+        const roomId = normalizeRoomCode(pathRoom || urlParams.get('room') || 'default');
         document.getElementById('room-code-val').innerText = roomId;
 
         let ws;
@@ -292,10 +295,12 @@ requestWakeLock().then(acquired => {
                         verseReferenceElement.innerText = '';
                         document.body.classList.remove('ref-visible');
                         document.body.classList.remove('ref-only-mode');
-                        displayImage(data.imageData, data.imageSize);
+                        displayImage(data.imageData, data.imageSize, data.imageX, data.imageY);
                         return;
                     }
 
+                    verseReferenceElement.style.fontFamily = data.font || '';
+                    verseReferenceElement.style.fontWeight = data.fontWeight || 700;
                     if (data.refOnly) {
                         document.body.classList.add('ref-only-mode');
                         document.body.classList.remove('ref-visible');
@@ -326,7 +331,7 @@ requestWakeLock().then(acquired => {
                     verseReferenceElement.innerText = '';
                     document.body.classList.remove('ref-visible');
 
-                    displayImage(data.imageData, data.imageSize);
+                    displayImage(data.imageData, data.imageSize, data.imageX, data.imageY);
                 } else if (data.type === 'clear') {
                     lyricsContainer.innerHTML = '';
                     currentElement = null;
@@ -422,7 +427,7 @@ requestWakeLock().then(acquired => {
             applyFontSize();
         }
 
-        function displayImage(imageData, imageSize) {
+        function displayImage(imageData, imageSize, imageX = 0, imageY = 0) {
             document.body.classList.add('image-mode');
             currentImageSizeType = imageSize || 'auto';
 
@@ -442,9 +447,12 @@ requestWakeLock().then(acquired => {
                 currentImageElement = img;
             }
 
-            currentImageElement.src = imageData || '';
-            runQuickTransition(currentImageElement);
-
+            if (currentImageElement.src !== imageData) {
+                currentImageElement.src = imageData || '';
+                runQuickTransition(currentImageElement);
+            }
+            const offset = n => Math.max(-50, Math.min(50, Number(n) || 0));
+            currentImageElement.style.transform = `translate(${offset(imageX)}%, ${offset(imageY)}%)`;
             applyImageSize();
         }
 
@@ -521,7 +529,7 @@ requestWakeLock().then(acquired => {
                 const mid = Math.floor((low + high) / 2);
                 applyAutoStyles(mid);
 
-                if (element.scrollHeight <= maxH) {
+                if (element.scrollHeight <= maxH && element.scrollWidth <= lyricsContainer.clientWidth) {
                     best = mid;
                     low = mid + 1;
                 } else {
@@ -538,6 +546,10 @@ requestWakeLock().then(acquired => {
                 requestAnimationFrame(() => applyFontSize());
             });
         }
+
+        document.fonts?.addEventListener('loadingdone', () => {
+            if (currentElement) applyFontSize();
+        });
 
         // Re-calculate font on viewport changes
         window.addEventListener('resize', () => {

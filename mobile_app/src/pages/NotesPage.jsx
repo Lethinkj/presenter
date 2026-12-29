@@ -1,8 +1,10 @@
+import { usePageBack } from '../usePageBack';
+import { ask, notify } from '../feedback';
 import { useState, useRef, useEffect } from 'react';
 import { FaArrowLeft, FaTrash, FaStickyNote, FaPlus } from 'react-icons/fa';
 import { getNotes, saveNote, deleteNote, createNote } from '../utils/notes';
 
-export default function NotesPage() {
+export default function NotesPage({ registerPageBack, onBack }) {
   const [view, setView] = useState('list');
   const [notes, setNotes] = useState(() =>
     getNotes().sort((a, b) => b.updatedAt - a.updatedAt)
@@ -29,7 +31,7 @@ export default function NotesPage() {
 
   const openNew = () => {
     const n = createNote();
-    saveNote(n);
+    try { saveNote(n); } catch { notify('Could not create this note.', 'error'); return; }
     openNote(n);
     refreshNotes();
   };
@@ -37,7 +39,12 @@ export default function NotesPage() {
   const doSave = (newTitle, newContent) => {
     const note = activeNoteRef.current;
     if (!note) return;
-    const updated = saveNote({ ...note, title: newTitle, content: newContent });
+    let updated;
+    try { updated = saveNote({ ...note, title: newTitle, content: newContent }); }
+    catch {
+      notify('Could not save this note. Check device storage.', 'error');
+      return false;
+    }
     activeNoteRef.current = updated;
     setActiveNote(updated);
     refreshNotes();
@@ -51,10 +58,12 @@ export default function NotesPage() {
     autoSaveRef.current = setTimeout(() => doSave(newTitle, newContent), 800);
   };
 
-  const handleDelete = () => {
+  const handleDelete = async () => {
+    if (!(await ask('Delete this note?', 'Delete'))) return;
     if (!activeNoteRef.current) return;
     clearTimeout(autoSaveRef.current);
-    deleteNote(activeNoteRef.current.id);
+    try { deleteNote(activeNoteRef.current.id); }
+    catch { notify('Could not delete this note.', 'error'); return; }
     activeNoteRef.current = null;
     setActiveNote(null);
     refreshNotes();
@@ -63,9 +72,15 @@ export default function NotesPage() {
 
   const handleBack = () => {
     clearTimeout(autoSaveRef.current);
-    doSave(title, content);
+    if (doSave(title, content) === false) return;
     setView('list');
   };
+
+  usePageBack(registerPageBack, () => {
+    if (view !== 'edit') return false;
+    handleBack();
+    return true;
+  });
 
   useEffect(() => () => {
     clearTimeout(autoSaveRef.current);
@@ -83,13 +98,13 @@ export default function NotesPage() {
     return (
       <div className="notes-editor-page">
         <div className="notes-editor-topbar">
-          <button className="notes-back-btn" onClick={handleBack}>
+          <button className="notes-back-btn" aria-label="Back to notes" onClick={onBack}>
             <FaArrowLeft />
           </button>
           <span className={`notes-editor-saved${savedIndicator ? ' visible' : ''}`}>
             Saved ✓
           </span>
-          <button className="notes-delete-btn" onClick={handleDelete}>
+          <button className="notes-delete-btn" aria-label="Delete note" onClick={handleDelete}>
             <FaTrash />
           </button>
         </div>
@@ -128,7 +143,7 @@ export default function NotesPage() {
                 <span className="note-card-title">
                   {note.title || note.verseRef || 'Untitled'}
                 </span>
-                {note.verseRef && note.title && (
+                {note.verseRef && note.title && note.verseRef !== note.title && (
                   <span className="note-card-ref">{note.verseRef}</span>
                 )}
               </div>
@@ -142,7 +157,7 @@ export default function NotesPage() {
           ))}
         </div>
       )}
-      <button className="notes-fab" onClick={openNew}>
+      <button className="notes-fab" aria-label="New note" onClick={openNew}>
         <FaPlus />
       </button>
     </div>

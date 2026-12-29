@@ -3,8 +3,12 @@ import {
   loadOfflineSongs,
   bulkUpsertOfflineSongs,
   deleteOfflineSong,
+  pruneOfflineCatalog,
 } from '../offlineSqlite';
 
+// Hard-deleted titles have no updated_at tombstones. Reconcile once per catalog.
+const CATALOG_KEY = 'worship_catalog_tamil_v1';
+export const hasTamilCatalog = () => localStorage.getItem(CATALOG_KEY) === 'complete';
 const PAGE = 250;
 const LYRICS_BATCH = 100;
 const LYRICS_PAGE_SIZE = 1000; // Supabase default max rows per request
@@ -27,7 +31,8 @@ const withRetry = async (fn, retries = FETCH_RETRIES) => {
 };
 
 export async function syncSongs(supabase, { onProgress, force = false } = {}) {
-  const maxUpdatedAt = force ? null : await getMaxUpdatedAt();
+  const refresh = force || !hasTamilCatalog();
+  const maxUpdatedAt = refresh ? null : await getMaxUpdatedAt();
 
   let stats;
   if (!maxUpdatedAt) {
@@ -64,14 +69,23 @@ async function _initialDownload(supabase, onProgress) {
       .order('id')
       .range(from, from + PAGE - 1);
 
-    if (error || !data?.length) break;
+    if (error) throw error;
+    if (!data?.length) break;
     allSongs.push(...data);
     from += PAGE;
     onProgress?.({ phase: 'downloading', downloaded: allSongs.length, total });
     if (data.length < PAGE) break;
   }
 
-  if (!allSongs.length) return { added: 0, updated: 0, deleted: 0, failed: 0 };
+  const liveIds = new Set(allSongs.map(s => s.id));
+  if (!allSongs.length || liveIds.size !== allSongs.length || (total && allSongs.length !== total)) {
+    throw new Error('Incomplete song list. Retry sync.');
+  }
+  const pending = await loadOfflineSongs({ pendingOnly: true });
+  const pendingIds = new Set(pending.map(song => song.id));
+  const titles = allSongs.filter(song => !pendingIds.has(song.id)).concat(pending);
+  onProgress?.({ phase: 'downloading', downloaded: allSongs.length, total, titles });
+
 
   const fetchBatchLyrics = (ids) => withRetry(async () => {
     const rows = [];
@@ -128,11 +142,13 @@ async function _initialDownload(supabase, onProgress) {
       lyricsRows = await nextFetch;
     } catch {
       failedBatches++;
+      nextFetch = upcomingFetch;
+      continue;
     }
     nextFetch = upcomingFetch;
 
     try {
-      await bulkUpsertOfflineSongs(buildSongs(batch, lyricsRows));
+      await bulkUpsertOfflineSongs(buildSongs(batch, lyricsRows).filter(s => !pendingIds.has(s.id)));
     } catch {
       failedBatches++;
     }
@@ -141,7 +157,12 @@ async function _initialDownload(supabase, onProgress) {
     onProgress?.({ phase: 'saving', downloaded: saved, total: allSongs.length });
   }
 
-  return { added: allSongs.length, updated: 0, deleted: 0, failed: failedBatches };
+  let deleted = 0;
+  if (!failedBatches && total && !hasTamilCatalog()) {
+    deleted = await pruneOfflineCatalog(liveIds);
+    localStorage.setItem(CATALOG_KEY, 'complete');
+  }
+  return { added: saved, updated: 0, deleted, failed: failedBatches };
 }
 
 async function _incrementalSync(supabase, since, onProgress) {

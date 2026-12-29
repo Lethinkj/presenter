@@ -1,0 +1,63 @@
+@font-face {
+  font-family: "Baloo Thambi 2";
+  font-weight: 400 800;
+  src: url("./baloo-thambi-2-tamil.woff2") format("woff2");
+  font-display: swap;
+  unicode-range: U+0B80-0BFF, U+200C-200D, U+25CC;
+}
+
+@font-face {
+  font-family: "Baloo Thambi 2";
+  font-weight: 400 800;
+  src: url("./baloo-thambi-2-latin.woff2") format("woff2");
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+2000-206F;
+}
+
+@font-face {
+  font-family: "Catamaran";
+  font-weight: 100 900;
+  src: url("./catamaran-tamil.woff2") format("woff2");
+  font-display: swap;
+  unicode-range: U+0B80-0BFF, U+200C-200D, U+25CC;
+}
+
+@font-face {
+  font-family: "Catamaran";
+  font-weight: 100 900;
+  src: url("./catamaran-latin.woff2") format("woff2");
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+2000-206F;
+}
+
+@font-face {
+  font-family: "Noto Sans Tamil";
+  font-weight: 100 900;
+  src: url("./noto-sans-tamil-tamil.woff2") format("woff2");
+  font-display: swap;
+  unicode-range: U+0B80-0BFF, U+200C-200D, U+25CC;
+}
+
+@font-face {
+  font-family: "Noto Sans Tamil";
+  font-weight: 100 900;
+  src: url("./noto-sans-tamil-latin.woff2") format("woff2");
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+2000-206F;
+}
+
+@font-face {
+  font-family: "Noto Serif Tamil";
+  font-weight: 100 900;
+  src: url("./noto-serif-tamil-tamil.woff2") format("woff2");
+  font-display: swap;
+  unicode-range: U+0B80-0BFF, U+200C-200D, U+25CC;
+}
+
+@font-face {
+  font-family: "Noto Serif Tamil";
+  font-weight: 100 900;
+  src: url("./noto-serif-tamil-latin.woff2") format("woff2");
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+2000-206F;
+}

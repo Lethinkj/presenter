@@ -1,3 +1,4 @@
+import { version } from '../../package.json';
 import { useState, useEffect } from 'react';
 import { FaArrowLeft, FaDownload, FaShareAlt, FaTrash, FaChevronRight,
          FaUser, FaTv, FaWifi, FaDatabase, FaHdd } from 'react-icons/fa';
@@ -8,7 +9,7 @@ const SECTIONS = [
     key: 'presenter',
     icon: <FaUser />,
     title: 'Presenter',
-    sub: 'Name, device & TV room',
+    sub: 'Name, TV room & screen timeout',
   },
   {
     key: 'network',
@@ -35,7 +36,7 @@ export default function SettingsPage({
   registerSettingsBackHandler,
   userName, setUserName,
   deviceCode,
-  roomCode, setRoomCode,
+  roomCode, setRoomCode, keepAwake, setKeepAwake,
   copiedLink, handleShareLink,
   presentRoutingMode, setPresentRoutingMode,
   nativeOfflineServer,
@@ -67,6 +68,7 @@ export default function SettingsPage({
       if (activeSection) { setActiveSection(null); return true; }
       return false;
     });
+    return () => registerSettingsBackHandler?.(null);
   }, [activeSection, registerSettingsBackHandler]);
 
   const section = SECTIONS.find(s => s.key === activeSection);
@@ -74,7 +76,7 @@ export default function SettingsPage({
   return (
     <div className="app-container has-header">
       <div className="app-header presentation-header">
-        <button className="back-btn" onClick={activeSection ? () => setActiveSection(null) : closeSettingsPage}>
+        <button className="back-btn" aria-label="Back" onClick={closeSettingsPage}>
           <FaArrowLeft />
         </button>
         <h1 style={{ flex: 1, textAlign: 'left', fontSize: '1.1rem', margin: 0 }}>
@@ -96,7 +98,7 @@ export default function SettingsPage({
               </button>
             ))}
             <p style={{ textAlign: 'center', color: 'var(--text-secondary)', fontSize: '0.75rem', opacity: 0.5, marginTop: '2rem', marginBottom: '0.5rem' }}>
-              WorshipCast v0.7.1
+              WorshipCast v{version}
             </p>
           </div>
         ) : activeSection === 'presenter' ? (
@@ -104,6 +106,7 @@ export default function SettingsPage({
             userName={userName} setUserName={setUserName}
             deviceCode={deviceCode}
             roomCode={roomCode} setRoomCode={setRoomCode}
+            keepAwake={keepAwake} setKeepAwake={setKeepAwake}
             copiedLink={copiedLink} handleShareLink={handleShareLink}
           />
         ) : activeSection === 'network' ? (
@@ -154,7 +157,14 @@ function Row({ label, value }) {
   );
 }
 
-function PresenterSection({ userName, setUserName, deviceCode, roomCode, setRoomCode, copiedLink, handleShareLink }) {
+function PresenterSection({ userName, setUserName, deviceCode, roomCode, setRoomCode, keepAwake, setKeepAwake, copiedLink, handleShareLink }) {
+  const [roomDraft, setRoomDraft] = useState(null);
+  const commitRoom = () => {
+    if (roomDraft === null) return;
+    setRoomCode(roomDraft ? roomDraft.padEnd(5, '0') : '');
+    setRoomDraft(null);
+  };
+
   return (
     <div className="settings-section">
       <p className="settings-section-hint">Your display name and the TV room others join to follow your presentation.</p>
@@ -177,16 +187,30 @@ function PresenterSection({ userName, setUserName, deviceCode, roomCode, setRoom
         <div className="settings-group-body">
           <div className="settings-room-row">
             <input
-              type="text"
+              aria-label="TV room name"
               className="settings-input"
-              placeholder="Room Code"
-              value={roomCode}
-              onChange={e => setRoomCode(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24))}
+              value={roomDraft ?? roomCode}
+              onChange={e => setRoomDraft(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 24))}
+              onBlur={commitRoom}
+              onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
             />
             <button className={`settings-share-btn ${copiedLink ? 'copied' : ''}`} onClick={handleShareLink}>
               <FaShareAlt /> {copiedLink ? '✓ Copied' : 'Share Link'}
             </button>
           </div>
+        </div>
+      </div>
+      <p className="settings-group-hint">/room/{roomCode} · Clear the room field to use your name.</p>
+
+      <div className="settings-group">
+        <div className="settings-group-label">Phone screen</div>
+        <div className="settings-group-body">
+          <label className="settings-toggle-row">
+            <input type="checkbox" role="switch" checked={keepAwake}
+              onChange={event => setKeepAwake(event.target.checked)} />
+            <span>Prevent phone from locking</span>
+          </label>
+          <p className="settings-group-hint">Keep the screen on while WorshipCast is open.</p>
         </div>
       </div>
     </div>

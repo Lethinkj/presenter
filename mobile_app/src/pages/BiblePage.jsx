@@ -1,16 +1,19 @@
+import PresenterFontControls from '../PresenterFontControls';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useBibleSwipe } from '../useBibleSwipe';
 import {
   FaSearch, FaCopy, FaChevronLeft, FaChevronRight, FaTimes,
   FaBook,
 } from 'react-icons/fa';
+import { normalizeText, phoneticKey } from '../utils/tamilSearch';
 import StudyPage from './StudyPage';
+import { usePageBack } from '../usePageBack';
+import { notify } from '../feedback';
 
 /* ── Helpers ───────────────────────────────────────────────────────────── */
 
-const normalizeSearchText = (value) => String(value || '')
-  .toLowerCase()
-  .replace(/[^a-z0-9]+/g, '');
+const normalizeSearchText = value => normalizeText(value).replaceAll(' ', '');
+const bookLabel = book => book.tamil || book.english;
 
 const levenshteinDistance = (left, right) => {
   const a = String(left || '');
@@ -105,24 +108,20 @@ export default function BiblePage({
   bibleBooks,
   openBibleBook,
   goToBibleChapter,
-  activeBibleVerseNumber,
   handleBibleVerseSelect,
   bibleVerses,
   bibleVerseListRef,
   selectedBibleChapterIndex,
   activeBibleVerseKey,
   presentBibleVerse,
-  FONTS,
   displayFont,
   setDisplayFont,
   displayFontSize,
   setDisplayFontSize,
   clearScreen,
-  bibleRefOnlyMode,
-  setBibleRefOnlyMode,
-  registerBibleBackHandler,
+  registerPageBack,
 }) {
-  useBibleSwipe(bibleVerseListRef, goToBibleChapter, selectedBibleChapterIndex);
+  const swipeRef = useRef(null);
   const quickSelectInputRef = useRef(null);
   const [quickSelectOpen, setQuickSelectOpen] = useState(false);
   const [quickSelectPhase, setQuickSelectPhase] = useState('book');
@@ -144,68 +143,17 @@ export default function BiblePage({
   const [studyPanelOpen, setStudyPanelOpen] = useState(false);
   const [studyVerseData, setStudyVerseData] = useState(null);
 
-  /* Back-button closes sheets */
-  const sheetStateRef = useRef({});
-  useEffect(() => {
-    sheetStateRef.current = {
-      quickSelectOpen, drawerOpen, verseSheetOpen, chapterSheetOpen, bookSheetOpen, studyPanelOpen,
-    };
-  }, [quickSelectOpen, drawerOpen, verseSheetOpen, chapterSheetOpen, bookSheetOpen, studyPanelOpen]);
-
-  const prevHasSheetRef = useRef(false);
-  useEffect(() => {
-    const hasSheet = bookSheetOpen || chapterSheetOpen || verseSheetOpen || drawerOpen || quickSelectOpen || studyPanelOpen;
-    if (hasSheet && !prevHasSheetRef.current) {
-      history.pushState({ bibleSheet: true }, '');
-    }
-    prevHasSheetRef.current = hasSheet;
-  }, [bookSheetOpen, chapterSheetOpen, verseSheetOpen, drawerOpen, quickSelectOpen, studyPanelOpen]);
-
-  useEffect(() => {
-    const handlePopState = () => {
-      const s = sheetStateRef.current;
-      if (s.studyPanelOpen) { setStudyPanelOpen(false); return; }
-      if (s.quickSelectOpen) { closeQuickSelect(); return; }
-      if (s.drawerOpen) { setDrawerOpen(false); return; }
-      if (s.verseSheetOpen) { setVerseSheetOpen(false); return; }
-      if (s.chapterSheetOpen) { setChapterSheetOpen(false); return; }
-      if (s.bookSheetOpen) { setBookSheetOpen(false); return; }
-    };
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
-
-  /* Register with App so the native back button closes sheets before App navigates home */
-  useEffect(() => {
-    if (!registerBibleBackHandler) return;
-    const hasAny = studyPanelOpen || quickSelectOpen || drawerOpen || verseSheetOpen || chapterSheetOpen || bookSheetOpen;
-    if (hasAny) {
-      registerBibleBackHandler(() => {
-        const s = sheetStateRef.current;
-        if (s.studyPanelOpen) { setStudyPanelOpen(false); return true; }
-        if (s.quickSelectOpen) { closeQuickSelect(); return true; }
-        if (s.drawerOpen) { setDrawerOpen(false); return true; }
-        if (s.verseSheetOpen) { setVerseSheetOpen(false); return true; }
-        if (s.chapterSheetOpen) { setChapterSheetOpen(false); return true; }
-        if (s.bookSheetOpen) { setBookSheetOpen(false); return true; }
-        return false;
-      });
-    } else {
-      registerBibleBackHandler(null);
-    }
-  }, [registerBibleBackHandler, studyPanelOpen, quickSelectOpen, drawerOpen, verseSheetOpen, chapterSheetOpen, bookSheetOpen]);
-
   const parsedQuickSelect = useMemo(() => parseQuickSelectInput(quickSelectValue), [quickSelectValue]);
 
   const contextShortcut = useMemo(() => {
     if (!selectedBibleBook || quickSelectPhase !== 'book') return null;
     const raw = quickSelectValue.trim();
     const colonMatch = raw.match(/^(\d+):(\d+)$/);
-    if (colonMatch) return { chapter: Number(colonMatch[1]), verse: Number(colonMatch[2]), display: `${selectedBibleBook.english} ${colonMatch[1]}:${colonMatch[2]}` };
+    if (colonMatch) return { chapter: Number(colonMatch[1]), verse: Number(colonMatch[2]), display: `${bookLabel(selectedBibleBook)} ${colonMatch[1]}:${colonMatch[2]}` };
     const spaceMatch = raw.match(/^(\d+)\s+(\d+)$/);
-    if (spaceMatch) return { chapter: Number(spaceMatch[1]), verse: Number(spaceMatch[2]), display: `${selectedBibleBook.english} ${spaceMatch[1]}:${spaceMatch[2]}` };
+    if (spaceMatch) return { chapter: Number(spaceMatch[1]), verse: Number(spaceMatch[2]), display: `${bookLabel(selectedBibleBook)} ${spaceMatch[1]}:${spaceMatch[2]}` };
     const singleMatch = raw.match(/^\d+$/);
-    if (singleMatch) return { chapter: null, verse: Number(raw), display: `${selectedBibleBook.english} ${bibleChapterNumber}:${raw}` };
+    if (singleMatch) return { chapter: null, verse: Number(raw), display: `${bookLabel(selectedBibleBook)} ${bibleChapterNumber}:${raw}` };
     return null;
   }, [selectedBibleBook, quickSelectValue, quickSelectPhase, bibleChapterNumber]);
 
@@ -215,9 +163,13 @@ export default function BiblePage({
     if (!query) return [];
 
     return (Array.isArray(bibleBooks) ? bibleBooks : [])
-      .map(book => ({ book, score: scoreBookMatch(query, book.english) }))
+      .map(book => ({ book, score: Math.max(
+        scoreBookMatch(query, book.tamil),
+        scoreBookMatch(query, book.english),
+        /[a-z]/i.test(query) ? scoreBookMatch(phoneticKey(query), phoneticKey(book.tamil)) : 0
+      ) }))
       .filter(item => item.score > 0)
-      .sort((l, r) => r.score - l.score || l.book.english.localeCompare(r.book.english))
+      .sort((l, r) => r.score - l.score || bookLabel(l.book).localeCompare(bookLabel(r.book), 'ta'))
       .slice(0, 5);
   }, [bibleBooks, parsedQuickSelect.bookText, quickSelectPhase, quickSelectValue]);
 
@@ -228,9 +180,9 @@ export default function BiblePage({
         const single = isSingleChapterBook(previewBook.english);
         if (single && parsedQuickSelect.numbers.length > 0) {
           const v = parsedQuickSelect.verse || parsedQuickSelect.chapter || parsedQuickSelect.numbers[0];
-          return `${previewBook.english} 1:${v}`;
+          return `${bookLabel(previewBook)} 1:${v}`;
         }
-        return `${previewBook.english}${parsedQuickSelect.chapter ? ` ${parsedQuickSelect.chapter}${parsedQuickSelect.verse ? `:${parsedQuickSelect.verse}` : ''}` : ''}`;
+        return `${bookLabel(previewBook)}${parsedQuickSelect.chapter ? ` ${parsedQuickSelect.chapter}${parsedQuickSelect.verse ? `:${parsedQuickSelect.verse}` : ''}` : ''}`;
       })()
     : '';
 
@@ -253,9 +205,8 @@ export default function BiblePage({
       scrollItemIntoList(container, target);
     });
     return () => cancelAnimationFrame(frame);
-  }, [activeBibleVerseKey, bibleVerseListRef, selectedBibleChapterIndex, scrollTrigger]);
+  }, [activeBibleVerseKey, bibleVerseListRef, selectedBibleChapterIndex, scrollTrigger, studyPanelOpen, bibleLoading]);
 
-  useEffect(() => { setVerseMenuKey(null); }, [activeBibleVerseKey]);
 
   const openQuickSelect = () => {
     setQuickSelectOpen(true);
@@ -270,6 +221,18 @@ export default function BiblePage({
     setQuickSelectValue('');
     setQuickSelectMessage('');
   };
+
+  usePageBack(registerPageBack, () => {
+    if (verseMenuKey) setVerseMenuKey(null);
+    else if (quickSelectOpen) closeQuickSelect();
+    else if (drawerOpen) setDrawerOpen(false);
+    else if (verseSheetOpen) setVerseSheetOpen(false);
+    else if (chapterSheetOpen) setChapterSheetOpen(false);
+    else if (bookSheetOpen) setBookSheetOpen(false);
+    else if (studyPanelOpen) setStudyPanelOpen(false);
+    else return false;
+    return true;
+  });
 
   const openStudyPanel = (verseItem, verseNo) => {
     setStudyVerseData({
@@ -350,9 +313,9 @@ export default function BiblePage({
     setQuickSelectValue(nextValue);
     setQuickSelectMessage('');
 
-    if (quickSelectPhase === 'book') {
+    if (quickSelectPhase === 'book' && !nextParsed.numbers.length) {
       const normalized = normalizeSearchText(nextParsed.bookText || nextValue);
-      const exactMatch = (Array.isArray(bibleBooks) ? bibleBooks : []).find(book => normalizeSearchText(book.english) === normalized);
+      const exactMatch = (Array.isArray(bibleBooks) ? bibleBooks : []).find(book => normalizeSearchText(book.english) === normalized || normalizeSearchText(book.tamil) === normalized);
       if (exactMatch && normalized.length > 0) {
         void (async () => {
           const loadedBook = await openBibleBook(exactMatch);
@@ -415,9 +378,7 @@ export default function BiblePage({
       goToBibleChapter(selectedBibleChapterIndex - 1);
     } else if (currentBookIdx > 0) {
       const prevBook = books[currentBookIdx - 1];
-      const loaded = await openBibleBook(prevBook);
-      const lastIdx = Math.max(0, (loaded?.chapters?.length ?? 1) - 1);
-      goToBibleChapter(lastIdx);
+      await openBibleBook(prevBook, { chapterNumber: 'last' });
     }
   };
 
@@ -430,9 +391,19 @@ export default function BiblePage({
     }
   };
 
-  const copyText = (text) => { navigator.clipboard?.writeText(text).catch(() => {}); };
+  useBibleSwipe(swipeRef, nextIndex => {
+    if (studyPanelOpen || quickSelectOpen || bookSheetOpen || chapterSheetOpen || verseSheetOpen || drawerOpen || verseMenuKey) return;
+    goToBibleChapter(nextIndex);
+  }, selectedBibleChapterIndex);
+
+  const copyText = async text => {
+    try {
+      await navigator.clipboard.writeText(text);
+      notify('Copied to clipboard.', 'success');
+    } catch { notify('Could not copy to clipboard.', 'error'); }
+  };
   const copyReference = (verseNo) => {
-    copyText(`${selectedBibleBook?.english || ''} ${bibleChapterNumber}:${verseNo}`);
+    copyText(`${bookLabel(selectedBibleBook)} ${bibleChapterNumber}:${verseNo}`);
   };
 
   const totalChapters = Array.isArray(selectedBibleBook?.chapters) ? selectedBibleBook.chapters.length : 0;
@@ -452,6 +423,7 @@ export default function BiblePage({
       localStorage.setItem('worship_recent_bible_verses', JSON.stringify(updated));
       return updated;
     });
+    setVerseMenuKey(null);
     presentBibleVerse(text, verseNo);
   };
 
@@ -470,13 +442,13 @@ export default function BiblePage({
 
   const phasePlaceholder =
     quickSelectPhase === 'book'
-      ? (selectedBibleBook ? `Verse, Ch:Verse, or book — e.g. 5 or 12:3` : 'Book name — e.g. Luke or 1 chr 12 3')
+      ? (selectedBibleBook ? `Verse, Ch:Verse, or book — e.g. 5 or 12:3` : 'புத்தகம் · யோவான் / yovan / John 3 16')
       : quickSelectPhase === 'chapter' ? 'Chapter number'
       : 'Verse number';
 
   /* ── Render ─────────────────────────────────────────────────────────── */
   return (
-    <div className="bible-panel">
+    <div className="bible-panel" ref={swipeRef}>
       {bibleLoading && <div className="loading">Loading…</div>}
       {!bibleLoading && bibleError && <div className="bible-error">{bibleError}</div>}
 
@@ -513,10 +485,12 @@ export default function BiblePage({
                 >
                   <button
                     className="bible-verse-body"
+                    aria-pressed={isActive}
+                    aria-label={`Present ${bookLabel(selectedBibleBook)} ${bibleChapterNumber}:${verseNo}`}
                     onClick={() => handlePresentBibleVerse(verseItem?.text || '', verseNo)}
                   >
                     <span className="bible-verse-no">{verseNo}</span>
-                    <span className="bible-verse-text">{verseItem?.text || ''}</span>
+                    <span lang="ta" className="bible-verse-text" style={displayFont}>{verseItem?.text || ''}</span>
                   </button>
 
                   <div className="bible-verse-actions">
@@ -563,12 +537,6 @@ export default function BiblePage({
                             >
                               Copy reference
                             </button>
-                            <button
-                              className="verse-menu-item"
-                              onClick={() => { setBibleRefOnlyMode(v => !v); setVerseMenuKey(null); }}
-                            >
-                              {bibleRefOnlyMode ? 'Show full text' : 'Reference only'}
-                            </button>
                             <div className="verse-menu-divider" />
                             <button
                               className="verse-menu-item verse-menu-danger"
@@ -595,17 +563,19 @@ export default function BiblePage({
             <div className="pill-divider" />
             <button
               className="pill-nav-btn"
+              aria-label="Previous chapter"
               onClick={handlePrevChapter}
               disabled={selectedBibleChapterIndex <= 0 && currentBookIdx <= 0}
             >
               <FaChevronLeft size={11} />
             </button>
-            <button className="pill-book-btn" onClick={() => setBookSheetOpen(true)}>
+            <button aria-label="Choose book, chapter and verse" className="pill-book-btn" onClick={() => setBookSheetOpen(true)}>
               <span className="pill-book-name">{selectedBibleBook.tamil || selectedBibleBook.english}</span>
               <span className="pill-chapter-num">· {bibleChapterNumber}</span>
             </button>
             <button
               className="pill-nav-btn"
+              aria-label="Next chapter"
               onClick={handleNextChapter}
               disabled={selectedBibleChapterIndex >= totalChapters - 1 && currentBookIdx >= books.length - 1}
             >
@@ -663,9 +633,9 @@ export default function BiblePage({
                     className="search-suggestion-item"
                     onClick={() => handleSuggestionClick(book)}
                   >
-                    <span className="suggestion-primary">{book.english}</span>
+                    <span className="suggestion-primary">{bookLabel(book)}</span>
                     {book.tamil && book.tamil !== book.english && (
-                      <span className="suggestion-secondary">{book.tamil}</span>
+                      <span className="suggestion-secondary">{book.english}</span>
                     )}
                   </button>
                 ))}
@@ -688,6 +658,7 @@ export default function BiblePage({
                   className={`book-list-item${selectedBibleBook?.english === book.english ? ' active' : ''}`}
                   onClick={async () => {
                     const loaded = await openBibleBook(book);
+                    if (!loaded) return;
                     setBookSheetOpen(false);
                     const singleChapter = isSingleChapterBook(book.english) || (Array.isArray(loaded?.chapters) && loaded.chapters.length === 1);
                     if (singleChapter) {
@@ -797,21 +768,7 @@ export default function BiblePage({
               </div>
             )}
 
-            <div className="drawer-section">
-              <div className="drawer-label">Font style</div>
-              <div className="font-chip-row">
-                {(Array.isArray(FONTS) ? FONTS : []).map(f => (
-                  <button
-                    key={f.value}
-                    className={`font-chip${displayFont === f.value ? ' active' : ''}`}
-                    style={{ fontFamily: f.value }}
-                    onClick={() => setDisplayFont(f.value)}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <PresenterFontControls font={displayFont} onChange={setDisplayFont} />
 
             <div className="drawer-section">
               <div className="drawer-label">TV text size</div>
@@ -832,23 +789,6 @@ export default function BiblePage({
               </div>
             </div>
 
-            <div className="drawer-section">
-              <div className="drawer-toggle-row">
-                <div>
-                  <div className="drawer-label">Reference only</div>
-                  <div className="drawer-sublabel">Show book/chapter/verse on TV, no text</div>
-                </div>
-                <button
-                  className={`toggle-switch${bibleRefOnlyMode ? ' on' : ''}`}
-                  onClick={() => setBibleRefOnlyMode(v => !v)}
-                  role="switch"
-                  aria-checked={bibleRefOnlyMode}
-                >
-                  <span className="toggle-thumb" />
-                </button>
-              </div>
-            </div>
-
             <button
               className="drawer-clear-btn"
               onClick={() => { clearScreen(); setDrawerOpen(false); }}
@@ -862,16 +802,19 @@ export default function BiblePage({
       {/* ── Verse Study Page ── */}
       {studyPanelOpen && selectedBibleBook && (
         <StudyPage
+          key={selectedBibleBook.english + bibleChapterNumber}
           selectedBibleBook={selectedBibleBook}
           bibleChapterNumber={bibleChapterNumber}
           bibleVerses={bibleVerses}
-          bibleBooks={bibleBooks}
           selectedBibleChapterIndex={selectedBibleChapterIndex}
           activeBibleVerseKey={activeBibleVerseKey}
           initialVerseData={studyVerseData}
           onClose={() => setStudyPanelOpen(false)}
           presentBibleVerse={presentBibleVerse}
-          openBibleBook={openBibleBook}
+          onPreviousChapter={handlePrevChapter}
+          onNextChapter={handleNextChapter}
+          firstChapter={selectedBibleChapterIndex <= 0 && currentBookIdx <= 0}
+          lastChapter={selectedBibleChapterIndex >= totalChapters - 1 && currentBookIdx >= books.length - 1}
           goToBibleChapter={goToBibleChapter}
           onDrawerOpen={() => setDrawerOpen(true)}
           onBookSheetOpen={() => setBookSheetOpen(true)}

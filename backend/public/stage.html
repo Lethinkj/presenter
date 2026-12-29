@@ -213,6 +213,7 @@
             pointer-events: none;
         }
     </style>
+    <link rel="stylesheet" href="/presenter-fonts/fonts.css" />
 </head>
 <body>
 
@@ -582,6 +583,7 @@
             currentText.style.fontSize = `${best}px`;
         }
 
+        document.fonts?.addEventListener('loadingdone', () => autoFitCurrent());
         window.addEventListener('resize', () => {
             if (currentIndex !== null || viewingIndex !== null) autoFitCurrent();
         });

@@ -62,12 +62,12 @@ export const initOfflineSqlite = async () => {
   return !!active;
 };
 
-export const loadOfflineSongs = async () => {
+export const loadOfflineSongs = async ({ pendingOnly = false } = {}) => {
   const active = await ensureDb();
   if (!active) return [];
 
   const res = await active.query(
-    `SELECT id, title, stanzas, source, pending_sync, source_url, updated_at, is_deleted FROM ${TABLE_NAME} WHERE is_deleted = 0`
+    `SELECT id, title, stanzas, source, pending_sync, source_url, updated_at, is_deleted FROM ${TABLE_NAME} WHERE is_deleted = 0${pendingOnly ? " AND pending_sync = 1" : ""}`
   );
   const rows = res?.values || [];
   return rows.map((row) => ({
@@ -162,4 +162,21 @@ export const deleteOfflineSong = (songId) => enqueueWrite(async () => {
   const id = String(songId || '');
   if (!id) return;
   await active.run(`DELETE FROM ${TABLE_NAME} WHERE id = ?`, [id]);
+});
+
+// Only remove previously synced database rows after a complete catalog download.
+export const pruneOfflineCatalog = liveIds => enqueueWrite(async () => {
+  const active = await ensureDb();
+  if (!active || !liveIds.size) return 0;
+  const synced = "source = 'db' AND pending_sync = 0 AND id NOT LIKE 'local-%'";
+  const { values } = await active.query(`SELECT id FROM ${TABLE_NAME} WHERE ${synced}`);
+  const stale = (values || []).map(row => row.id).filter(id => !liveIds.has(id));
+  for (let i = 0; i < stale.length; i += 500) {
+    const ids = stale.slice(i, i + 500);
+    await active.run(
+      `DELETE FROM ${TABLE_NAME} WHERE ${synced} AND id IN (${ids.map(() => '?').join(',')})`,
+      ids
+    );
+  }
+  return stale.length;
 });

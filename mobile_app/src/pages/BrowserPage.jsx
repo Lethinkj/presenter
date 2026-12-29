@@ -1,3 +1,5 @@
+import { notify } from '../feedback';
+import { usePageBack } from '../usePageBack';
 import { useState, useRef, useCallback, useEffect } from 'react';
 import axios from 'axios';
 import { Capacitor, registerPlugin } from '@capacitor/core';
@@ -18,6 +20,7 @@ const NativeLyricsBrowser = registerPlugin('NativeLyricsBrowser');
 export default function BrowserPage({
   apiBase,
   onImportSong,
+  registerPageBack,
 }) {
   const [url, setUrl] = useState('');
   const [loadedUrl, setLoadedUrl] = useState('');
@@ -53,7 +56,6 @@ export default function BrowserPage({
     setIframeError(false);
     setLoadedUrl(targetUrl);
     setUrl(targetUrl);
-    setImportError('');
   }, []);
 
   useEffect(() => {
@@ -77,7 +79,6 @@ export default function BrowserPage({
     setSearchError('');
     setLoadedUrl('');
     setIframeError(false);
-    setImportError('');
     setLastQuery(trimmed);
 
     try {
@@ -99,7 +100,6 @@ export default function BrowserPage({
 
   const launchNativeBrowser = useCallback(async (targetUrl) => {
     try {
-      setImportError('');
       const res = await NativeLyricsBrowser.open({ url: targetUrl });
       if (res?.imported && Array.isArray(res.stanzas) && res.stanzas.length > 0) {
         const cleanStanzas = res.stanzas.map(s => String(s || '').trim()).filter(Boolean);
@@ -109,7 +109,7 @@ export default function BrowserPage({
         }
       }
     } catch (err) {
-      setImportError(err?.message || 'Failed to open native browser');
+      notify(err?.message || 'Failed to open native browser', 'error');
     }
   }, []);
 
@@ -148,20 +148,16 @@ export default function BrowserPage({
   const handleBackToResults = () => {
     setLoadedUrl('');
     setIframeError(false);
-    setImportError('');
-    if (lastQuery) {
-      setUrl(lastQuery);
-    }
+    setUrl(lastQuery);
   };
 
   const handleImportUrl = async (targetUrl, fallbackTitle = '') => {
     if (!targetUrl) {
-      setImportError('Please navigate to a song page first');
+      notify('Please navigate to a song page first', 'error');
       return;
     }
 
     setImporting(true);
-    setImportError('');
     setImportData(null);
 
     try {
@@ -189,7 +185,7 @@ export default function BrowserPage({
       setImportData({ stanzas, url: targetUrl });
       setImportTitle(suggestedTitle);
     } catch (err) {
-      setImportError(err.response?.data?.details || err.message || 'Failed to import song');
+      notify(err.response?.data?.details || err.message || 'Failed to import song', 'error');
     } finally {
       setImporting(false);
     }
@@ -200,6 +196,7 @@ export default function BrowserPage({
   };
 
   const handleSaveImport = async () => {
+    if (saving) return;
     if (!importTitle.trim()) {
       setImportError('Please enter a song title');
       return;
@@ -229,6 +226,19 @@ export default function BrowserPage({
     setImportError('');
   };
 
+  usePageBack(registerPageBack, () => {
+    if (saving || importing) return true;
+    if (importData) handleCancelImport();
+    else if (loadedUrl) handleBackToResults();
+    else if (lastQuery) {
+      setLastQuery('');
+      setUrl('');
+      setSearchResults([]);
+      setSearchError('');
+    } else return false;
+    return true;
+  });
+
   return (
     <div className="browser-page">
       {/* URL / Christian Song Search Bar */}
@@ -246,7 +256,7 @@ export default function BrowserPage({
         <input
           type="text"
           className="browser-url-input"
-          placeholder="Search Christian songs or enter URL..."
+          placeholder="Song title or URL"
           value={url}
           onChange={e => setUrl(e.target.value)}
           onKeyDown={handleKeyDown}
@@ -391,14 +401,6 @@ export default function BrowserPage({
         </button>
       )}
 
-      {/* Import Error Toast */}
-      {importError && !importData && (
-        <div className="browser-import-error">
-          <span>{importError}</span>
-          <button onClick={() => setImportError('')}><FaTimes /></button>
-        </div>
-      )}
-
       {/* Import Confirmation Modal */}
       {importData && (
         <div className="browser-import-modal-overlay" onClick={handleCancelImport}>
@@ -431,7 +433,7 @@ export default function BrowserPage({
             </div>
 
             {importError && (
-              <div className="browser-import-error-inline">{importError}</div>
+              <div role="alert" className="browser-import-error-inline">{importError}</div>
             )}
 
             <div className="browser-import-actions">
