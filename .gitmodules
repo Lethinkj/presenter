@@ -1,0 +1,4 @@
+[submodule "mobile_app/android"]
+	path = mobile_app/android
+	url = https://github.com/Lethinkj/presenter.git
+	branch = android-native
