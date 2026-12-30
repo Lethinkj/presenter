@@ -1,6 +1,9 @@
 package com.worshipcast.app;
 
 import android.os.Bundle;
+import android.os.SystemClock;
+import androidx.core.splashscreen.SplashScreen;
+import com.getcapacitor.WebViewListener;
 import android.util.Log;
 import android.webkit.WebView;
 
@@ -11,6 +14,7 @@ import java.util.Collections;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+	private boolean firstFrameReady;
 	private static final String TAG = "WorshipCast";
 
 	@Override
@@ -38,6 +42,16 @@ public class MainActivity extends BridgeActivity {
 
 	@Override
 	public void onCreate(Bundle savedInstanceState) {
+		SplashScreen splash = SplashScreen.installSplashScreen(this);
+		// Keep the mark visible through WebView startup, with a bounded fallback.
+		long deadline = SystemClock.uptimeMillis() + 2500;
+		splash.setKeepOnScreenCondition(() -> !firstFrameReady && SystemClock.uptimeMillis() < deadline);
+		bridgeBuilder.addWebViewListener(new WebViewListener() {
+			@Override
+			public void onPageCommitVisible(WebView view, String url) {
+				firstFrameReady = true;
+			}
+		});
 		try {
 			registerPlugin(OfflinePresenterPlugin.class);
 		} catch (Throwable t) {
