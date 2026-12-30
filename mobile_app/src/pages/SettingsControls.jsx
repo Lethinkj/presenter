@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { accents, applyAppearance } from '../appearance';
 import { LuRotateCcw, LuMinus, LuPlus } from 'react-icons/lu';
 import PresenterFontControls from '../PresenterFontControls';
 import { DEFAULT_TV_FONT } from '../presenterFont';
@@ -24,9 +26,45 @@ function SizeControl({ label, value, setValue, min, max, step, start, unit = '%'
   );
 }
 
+function AppearanceSettings() {
+  const [accent, setAccent] = useState(document.documentElement.dataset.accent);
+  const [motion, setMotion] = useState(document.documentElement.dataset.motion === 'on');
+
+  function update(color, animate) {
+    applyAppearance(color, animate);
+    setAccent(color);
+    setMotion(animate);
+    localStorage.setItem('accent', color);
+    localStorage.setItem('motion', animate ? 'on' : 'off');
+  }
+
+  return (
+    <div className="settings-group">
+      <div className="settings-group-label">Appearance</div>
+      <div className="settings-group-body">
+        <div className="accent-options" role="group" aria-label="Accent color">
+          {Object.entries(accents).map(([name, rgb]) => (
+            <button type="button" key={name} style={{ '--swatch': rgb }}
+              aria-pressed={name === accent} onClick={() => update(name, motion)}>
+              <span aria-hidden="true">{name === accent && '✓'}</span>{name}
+            </button>
+          ))}
+        </div>
+        <Restore label="accent color" disabled={accent === 'Gold'} onClick={() => update('Gold', motion)} />
+        <label className="settings-toggle-row">App animations
+          <input type="checkbox" checked={motion} onChange={e => update(accent, e.target.checked)} />
+        </label>
+        <p className="settings-group-hint">Includes the launch animation. Reduced motion on your phone takes priority.</p>
+        <Restore label="animations" disabled={motion} onClick={() => update(accent, true)} />
+      </div>
+    </div>
+  );
+}
+
 export function ReadingSettings({ appTextSize, setAppTextSize, keepAwake, setKeepAwake }) {
   return (
     <div className="settings-section">
+      <AppearanceSettings />
       <div className="settings-group">
         <div className="settings-group-label">App text size</div>
         <div className="settings-group-body">

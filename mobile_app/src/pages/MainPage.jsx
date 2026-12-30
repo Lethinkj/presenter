@@ -89,7 +89,7 @@ export default function MainPage({
         <div className="app-header home-header">
           <div className="home-header-row">
             <div className="brand-header">
-              <img src="/mark.png" alt="" className="brand-logo" /> WorshipCast
+              <span className="brand-logo" aria-hidden="true" /> WorshipCast
             </div>
             <button
               className="settings-icon-btn"

@@ -17,13 +17,15 @@
 
     <title>WorshipCast</title>
 
+    <style>html,body { background:#090a0b } #launch { position:fixed; inset:0; display:grid; place-items:center; pointer-events:none; background:#090a0b; z-index:100000 }</style>
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Lato:wght@400;700&family=Noto+Sans+Tamil:wght@400;700&family=Roboto+Slab:wght@400;700&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700&family=Inter:wght@400;600;700&family=Lato:wght@400;700&family=Noto+Sans+Tamil:wght@400;700&family=Roboto+Slab:wght@400;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
     <link rel="stylesheet" href="/presenter-fonts/fonts.css" />
   </head>
   <body>
+    <div id="launch" aria-hidden="true"><img src="/mark.png" width="120" height="120" alt="" /></div>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

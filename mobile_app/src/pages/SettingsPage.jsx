@@ -10,7 +10,7 @@ import { createRoomName } from '../utils/roomName';
 import VerseShareSettingsSection from './VerseShareSettingsSection';
 
 const SECTIONS = [
-  { key: 'reading', icon: <LuType />, title: 'App display', sub: 'Text size and screen timeout' },
+  { key: 'reading', icon: <LuType />, title: 'App display', sub: 'Colors, animations, text size and screen timeout' },
   { key: 'tv', icon: <FaTv />, title: 'TV display', sub: 'Fonts, text size, images and Bible' },
   { key: 'voice', icon: <LuMic />, title: 'Tamil voice search', sub: 'Speech mode and language download' },
   {

@@ -1,3 +1,4 @@
+import { initAppearance } from './appearance'
 import { Capacitor } from '@capacitor/core'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
@@ -32,8 +33,22 @@ class ErrorBoundary extends React.Component {
   }
 }
 
+initAppearance()
+
+function Launch() {
+  React.useEffect(() => {
+    const launch = document.querySelector('#launch')
+    if (!launch) return
+    launch.classList.add('ready')
+    const timer = setTimeout(() => launch.remove(), 700)
+    return () => clearTimeout(timer)
+  }, [])
+  return null
+}
+
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
+    <Launch />
     <ErrorBoundary>
       <App />
       <Feedback />
