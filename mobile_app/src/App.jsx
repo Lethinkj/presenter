@@ -423,7 +423,14 @@ function App() {
   const [editableStanzas, setEditableStanzas] = useState([]);
   const [savingEdits, setSavingEdits] = useState(false);
 
-  const [homePresentExpanded, setHomePresentExpanded] = useState(false);
+  const [presenterStarted, setPresenterStarted] = useState(false);
+  const [sharingNotice, setSharingNotice] = useState(null);
+  useEffect(() => {
+    if (!sharingNotice) return;
+    const timeout = setTimeout(() => setSharingNotice(null), 3000);
+    return () => clearTimeout(timeout);
+  }, [sharingNotice]);
+
   const [homeOfflineLink, setHomeOfflineLink] = useState('');
 
   // Identity / Device
@@ -449,6 +456,10 @@ function App() {
     return saved ? createRoomName(normalizeRoomCode(saved, ''), deviceCode) : '';
   });
   const roomCode = customRoom || createRoomName(userName, deviceCode);
+  const [appTextSize, setAppTextSize] = useState(() => {
+    const stored = Number(localStorage.getItem('appTextSize'));
+    return stored >= 85 && stored <= 130 ? stored : 100;
+  });
   const [keepAwake, setKeepAwake] = useState(() => localStorage.getItem('keepAwake') === 'true');
   useKeepAwake(keepAwake, setKeepAwake, OfflinePresenter);
 
@@ -466,6 +477,7 @@ function App() {
     return saved ? (saved === 'auto' ? 'auto' : Number(saved)) : 'auto';
   });
   const [uploadedImages, setUploadedImages] = useState([]);
+  const [imageUploadBusy, setImageUploadBusy] = useState(false);
   const [imagePosition, setImagePosition] = useState({ x: 0, y: 0 });
   const [activeImageId, setActiveImageId] = useState(null);
   const [imageRemoveMode, setImageRemoveMode] = useState(false);
@@ -481,7 +493,7 @@ function App() {
   const [activeBibleVerseKey, setActiveBibleVerseKey] = useState('');
   const [activeBibleVerseText, setActiveBibleVerseText] = useState('');
   const [activeBibleReference, setActiveBibleReference] = useState('');
-  const [bibleRefOnlyMode, setBibleRefOnlyMode] = useState(false);
+  const [bibleRefOnlyMode, setBibleRefOnlyMode] = useState(() => localStorage.getItem('bibleRefOnlyMode') === 'true');
   const lastFontSyncRef = useRef({ initialized: false, font: '', size: '' });
   const lastImageViewRef = useRef(null);
   const lastBibleFontSyncRef = useRef({ initialized: false, font: '', size: '', refOnly: false, verseKey: '' });
@@ -980,6 +992,14 @@ function App() {
     writeLocalStorage('displayFont', displayFont.fontFamily, 'display font');
     writeLocalStorage('displayFontWeight', String(displayFont.fontWeight), 'font weight');
   }, [displayFont, writeLocalStorage]);
+  useEffect(() => {
+    document.documentElement.style.fontSize = appTextSize + '%';
+    document.documentElement.style.setProperty('--app-scale', String(appTextSize / 100));
+    writeLocalStorage('appTextSize', String(appTextSize), 'app text size');
+  }, [appTextSize, writeLocalStorage]);
+  useEffect(() => {
+    writeLocalStorage('bibleRefOnlyMode', String(bibleRefOnlyMode), 'reference only');
+  }, [bibleRefOnlyMode, writeLocalStorage]);
   useEffect(() => { writeLocalStorage('displayFontSize', String(displayFontSize), 'display font size'); }, [displayFontSize, writeLocalStorage]);
   useEffect(() => { writeLocalStorage('displayImageSize', String(displayImageSize), 'display image size'); }, [displayImageSize, writeLocalStorage]);
   useEffect(() => { writeLocalStorage('presenterServerHost', cleanedServerHost, 'server host'); }, [cleanedServerHost, writeLocalStorage]);
@@ -1285,7 +1305,7 @@ function App() {
     if (Capacitor.isNativePlatform()) {
       try {
         const status = await OfflinePresenter.getStatus();
-        if (status?.running && status?.host && isShareableOfflineHost(status.host)) {
+        if (status?.running && status.port === Number(cleanedServerPort) && status.host && isShareableOfflineHost(status.host)) {
           const cleanHost = normalizeHostInput(status.host);
           setServerHost(cleanHost);
           setOfflineServerStatus({ checking: false, ok: true, message: `Offline server running at ${cleanHost}` });
@@ -1321,11 +1341,11 @@ function App() {
     }
   }, [detectedLanHost, cleanedServerPort, autoDetectLanServer]);
 
-  const ensureOfflineServerReady = useCallback(async () => {
+  const ensureOfflineServerReady = useCallback(async (nativeOnly = false) => {
     if (Capacitor.isNativePlatform()) {
       try {
         const status = await OfflinePresenter.getStatus();
-        if (status?.running && status?.host && isShareableOfflineHost(status.host)) {
+        if (status?.running && status.port === Number(cleanedServerPort) && status.host && isShareableOfflineHost(status.host)) {
           const cleanHost = normalizeHostInput(status.host);
           setServerHost(cleanHost);
           setNativeOfflineServer(prev => ({ ...prev, running: true, host: cleanHost, port: Number(cleanedServerPort) }));
@@ -1360,6 +1380,7 @@ function App() {
       }
     }
 
+    if (nativeOnly) return '';
     let hostToUse = detectedLanHost;
     if (!hostToUse) {
       hostToUse = await autoDetectLanServer();
@@ -1433,6 +1454,7 @@ function App() {
 
   // WebSocket
   useEffect(() => {
+    if (!presenterStarted || presentRoutingMode === 'offline') return;
     let isDisposed = false;
 
     const clearHeartbeat = () => {
@@ -1492,6 +1514,7 @@ function App() {
       setWs(socket);
 
       socket.onopen = () => {
+        if (isDisposed || socket !== wsRef.current) return;
         clearReconnectTimer();
         clearHeartbeat();
         reconnectDelayRef.current = 1500;
@@ -1589,7 +1612,7 @@ function App() {
       wsRef.current = null;
       setWs(null);
     };
-  }, [effectiveWsBase]);
+  }, [effectiveWsBase, presenterStarted, presentRoutingMode]);
 
   const handleInternalBack = useCallback(() => {
     if (currentMessage()?.kind === 'success') dismissMessage();
@@ -1779,7 +1802,20 @@ function App() {
   };
 
   // ---- Present / Clear ----
+  const sharingReady = presenterStarted && (presentRoutingMode !== 'offline' || nativeOfflineServer.running);
+  const requireSharing = useCallback(() => {
+    if (sharingReady) {
+      setSharingNotice(null);
+      return true;
+    }
+    setSharingNotice({ message: startingOfflinePresent
+      ? 'Presenter is starting…'
+      : 'Presenter is off. Nothing is being shared.' });
+    return false;
+  }, [sharingReady, startingOfflinePresent]);
+
   const sendPresentationPayload = useCallback((payload, options = {}) => {
+    if (!sharingReady) return false;
     const { allowNative = true, allowWebSocket = true } = options;
 
     const routeNative = allowNative && presentRoutingMode !== 'online';
@@ -1822,9 +1858,10 @@ function App() {
     pendingPresentRef.current = payload;
     ensureConnectedRef.current();
     return sentAny;
-  }, [nativeOfflineServer.running, presentRoutingMode, ws]);
+  }, [sharingReady, nativeOfflineServer.running, presentRoutingMode, ws]);
 
   const presentLyrics = async (stanzaText, stanzaIndex, options = {}) => {
+    if (!requireSharing()) return;
     const payload = {
       type: 'present',
       text: stanzaText,
@@ -1837,6 +1874,7 @@ function App() {
     };
 
     setActiveBibleVerseKey('');
+    lastFontSyncRef.current = { initialized: true, font: displayFont, size: String(displayFontSize) };
     setActiveStanza(stanzaIndex);
     setActiveImageId(null);
 
@@ -1892,7 +1930,7 @@ function App() {
   }, [roomCode, displayImageSize, sendPresentationPayload]);
 
   const presentImage = imageItem => {
-    if (!imageItem?.dataUrl) return;
+    if (!imageItem?.dataUrl || !requireSharing()) return;
     const position = activeImageId === imageItem.id ? imagePosition : { x: 0, y: 0 };
     setImagePosition(position);
     setActiveBibleVerseKey('');
@@ -1904,9 +1942,8 @@ function App() {
 
   const removeUploadedImage = (imageId) => {
     setUploadedImages(prev => prev.filter(item => item.id !== imageId));
-    if (activeImageId === imageId) {
-      setActiveImageId(null);
-    }
+    if (activeImageId === imageId) clearScreen();
+    if (uploadedImages.length === 1) setImageRemoveMode(false);
   };
 
   const handleImageUpload = async (event) => {
@@ -1932,21 +1969,37 @@ function App() {
     }
 
     const selected = imageFiles.slice(0, availableSlots);
+    const mapped = [];
+    const skipped = [];
+    setImageUploadBusy(true);
     try {
-      const mapped = await Promise.all(selected.map(async (file, index) => {
-        const dataUrl = await optimizeImageForPresent(file);
-        return {
-          id: `${Date.now()}-${index}-${Math.random().toString(36).slice(2, 7)}`,
-          name: file.name,
-          dataUrl
-        };
-      }));
-
-      setUploadedImages(prev => [...prev, ...mapped]);
-    } catch {
-      notify('Failed to read one or more images. Please try again.', 'error');
+      // Decode one image at a time to limit memory use on phones. A picker
+      // URI may briefly be unreadable immediately after Android returns it.
+      for (const file of selected) {
+        let dataUrl;
+        try {
+          dataUrl = await optimizeImageForPresent(file);
+        } catch {
+          await new Promise(resolve => setTimeout(resolve, 300));
+          try {
+            dataUrl = await optimizeImageForPresent(file);
+          } catch {
+            skipped.push(file.name);
+            continue;
+          }
+        }
+        mapped.push({ id: safeUuid(), name: file.name, dataUrl });
+      }
+      if (mapped.length) {
+        setImageRemoveMode(false);
+        setUploadedImages(prev => [...prev, ...mapped].slice(0, 20));
+      }
+      if (skipped.length) {
+        notify(`Could not read ${skipped.join(', ')}. Try selecting these files again.`, 'error');
+      }
     } finally {
       event.target.value = '';
+      setImageUploadBusy(false);
     }
   };
 
@@ -1958,7 +2011,7 @@ function App() {
 
   const presentBibleVerse = useCallback((verseText, verseNumber, book = selectedBibleBook, chapterNumber = selectedBibleChapterIndex + 1) => {
     const cleanText = String(verseText || '').trim();
-    if (!cleanText) return;
+    if (!cleanText || !requireSharing()) return;
 
     const reference = `${book.tamil || book.english} ${chapterNumber}:${verseNumber}`;
     const payload = {
@@ -1988,7 +2041,7 @@ function App() {
         sendPresentationPayload(payload);
       }, 220);
     }
-  }, [selectedBibleBook, selectedBibleChapterIndex, bibleRefOnlyMode, roomCode, displayFont, displayFontSize, sendPresentationPayload]);
+  }, [requireSharing, selectedBibleBook, selectedBibleChapterIndex, bibleRefOnlyMode, roomCode, displayFont, displayFontSize, sendPresentationPayload]);
 
   const openBibleBook = useCallback(async (book, { chapterNumber = 1, verseNumber } = {}) => {
     if (!book?.english) return null;
@@ -2155,6 +2208,8 @@ function App() {
     setActiveBibleVerseText('');
     setActiveBibleReference('');
 
+    pendingPresentRef.current = null;
+    if (!sharingReady) return;
     const routeNative = presentRoutingMode !== 'online';
     const routeWebSocket = presentRoutingMode !== 'offline';
 
@@ -2318,11 +2373,21 @@ function App() {
 
   const startPresenterFromHome = async () => {
     if (startingOfflinePresent) return;
-    setHomePresentExpanded(true);
+    const fromNotice = !!sharingNotice;
+    setSharingNotice(null);
+    setPresenterStarted(true);
     setStartingOfflinePresent(true);
 
     try {
-      const hostToUse = await ensureOfflineServerReady();
+      const hostToUse = await ensureOfflineServerReady(presentRoutingMode === 'offline');
+      if (presentRoutingMode === 'offline' && !hostToUse) {
+        setPresenterStarted(false);
+        setSharingNotice({ message: 'Could not start offline. Check Wi-Fi or hotspot.' });
+        return;
+      }
+      if (fromNotice) {
+        setSharingNotice({ message: hostToUse ? 'Presenter started. Tap again to share.' : 'Online only. Tap again to share.' });
+      }
       if (!hostToUse) {
         setHomeOfflineLink('');
         setOfflineServerStatus(prev => ({
@@ -2340,12 +2405,18 @@ function App() {
   };
 
   const stopPresenterFromHome = async () => {
+    setPresenterStarted(false);
+    setSharingNotice(null);
+    pendingPresentRef.current = null;
+    ++presentAttemptRef.current;
+    setActiveStanza(null);
+    setActiveImageId(null);
+    resetBibleSelection();
     try {
       await handleStopOfflinePresent();
     } catch {
       // no-op
     }
-    setHomePresentExpanded(false);
     setHomeOfflineLink('');
   };
 
@@ -2420,6 +2491,18 @@ function App() {
 
   const settingsPage = showSettings && (
     <SettingsPage
+      appTextSize={appTextSize} setAppTextSize={setAppTextSize}
+      displayFont={displayFont} setDisplayFont={setDisplayFont}
+      displayFontSize={displayFontSize} setDisplayFontSize={setDisplayFontSize}
+      displayImageSize={displayImageSize} setDisplayImageSize={setDisplayImageSize}
+      centerImage={() => setImagePosition({ x: 0, y: 0 })}
+      bibleRefOnlyMode={bibleRefOnlyMode} setBibleRefOnlyMode={setBibleRefOnlyMode}
+      resetNetwork={() => {
+        setServerHost(nativeOfflineServer.running ? nativeOfflineServer.host : '');
+        setServerPort(DEFAULT_SERVER_PORT);
+        setUseLanApi(false);
+        setOfflineServerStatus({ checking: false, ok: null, message: '' });
+      }}
       clearLocalSearchCache={clearLocalSearchCache}
       closeSettingsPage={handleInternalBack}
       registerSettingsBackHandler={registerSettingsBack}
@@ -2472,6 +2555,14 @@ function App() {
   const renderPage = page => (
     <>
       <div hidden={showSettings}>{page}</div>
+      {sharingNotice && !showSettings && (
+        <div className="sharing-notice" role="status">
+          <span>{sharingNotice.message}</span>
+          {!sharingReady && !startingOfflinePresent && (
+            <button className="primary-action" onClick={startPresenterFromHome}>Start sharing</button>
+          )}
+        </div>
+      )}
       {settingsPage}
     </>
   );
@@ -2551,7 +2642,7 @@ function App() {
       showHomeCards={showHomeCards}
       startingOfflinePresent={startingOfflinePresent}
       startPresenterFromHome={startPresenterFromHome}
-      homePresentExpanded={homePresentExpanded}
+      presenterStarted={presenterStarted}
       stopPresenterFromHome={stopPresenterFromHome}
       onlineTvUrl={onlineTvUrl}
       homeOfflineLink={homeOfflineLink.replace(/\/room\/[^/]+$/, '/room/' + roomCode)}
@@ -2561,6 +2652,7 @@ function App() {
       activeTab={activeTab}
       onBack={handleInternalBack}
       imageInputRef={imageInputRef}
+      imageUploadBusy={imageUploadBusy}
       imageRemoveMode={imageRemoveMode}
       setImageRemoveMode={setImageRemoveMode}
       clearScreen={clearScreen}

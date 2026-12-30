@@ -1,3 +1,4 @@
+import TamilVoiceSearch from './TamilVoiceSearch';
 import { usePageBack } from '../usePageBack';
 import { notify } from '../feedback';
 import { useState, useEffect, useRef, useCallback } from 'react';
@@ -425,6 +426,12 @@ export default function SongSearchPage({
     } finally { setAddSaving(false); }
   };
 
+  const updateQuery = value => {
+    cancelSearch();
+    setSelectedLetter(null);
+    setTabSearch(prev => ({ ...prev, [activeTab]: value }));
+  };
+
   // ── Render ───────────────────────────────────────────────────────────────────
 
   return (
@@ -438,7 +445,7 @@ export default function SongSearchPage({
               className="search-input" aria-label="Song title"
               placeholder="பாடல் தேடல் · Tamil / Tanglish"
               value={tabSearch[activeTab] || ''}
-              onChange={e => { cancelSearch(); setSelectedLetter(null); setTabSearch(prev => ({ ...prev, [activeTab]: e.target.value })); }}
+              onChange={e => updateQuery(e.target.value)}
               onKeyDown={e => e.key === 'Enter' && handleSearchOrUrl()}
             />
             {!!(tabSearch[activeTab] || '') && (
@@ -447,6 +454,7 @@ export default function SongSearchPage({
               </button>
             )}
           </div>
+          <TamilVoiceSearch key={activeTab} onResult={updateQuery} />
           <button className="btn" aria-label="Search" onClick={handleSearchOrUrl} disabled={loading}><FaSearch /></button>
           {activeTab === 'db' && (
             <button className="add-btn" aria-label="Add song" onClick={openAddModal} title="Add Song"><FaPlus /></button>

@@ -12,8 +12,8 @@ export default defineConfig({
         name: 'WorshipCast',
         short_name: 'WorshipCast',
         description: 'Tamil church worship presentation app',
-        theme_color: '#121212',
-        background_color: '#121212',
+        theme_color: '#090a0b',
+        background_color: '#090a0b',
         display: 'standalone',
         orientation: 'portrait',
         scope: '/',
@@ -39,7 +39,7 @@ export default defineConfig({
       },
       workbox: {
         // Precache app shell only — Bible data is 15MB, cache on demand
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,webp,woff2}'],
         globIgnores: ['**/bible/**'],
         // Bible JSON files: cache as they're accessed (cache-first after first visit)
         runtimeCaching: [

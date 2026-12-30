@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App.jsx'
@@ -5,7 +6,8 @@ import './index.css'
 import Feedback from './Feedback.jsx'
 import { registerSW } from 'virtual:pwa-register'
 
-registerSW({ immediate: true })
+// Android serves assets from the installed APK, including while offline.
+if (!Capacitor.isNativePlatform()) registerSW({ immediate: true })
 
 class ErrorBoundary extends React.Component {
   constructor(props) {

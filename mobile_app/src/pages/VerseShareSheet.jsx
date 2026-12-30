@@ -1,3 +1,4 @@
+import { androidShare, shareImageFile } from '../shareImage';
 import { useState } from 'react';
 import {
   FaArrowLeft, FaDownload, FaImage, FaShareAlt, FaTimes,
@@ -55,22 +56,7 @@ export default function VerseShareSheet({ verse, settings, onClose }) {
         reference: verse.reference,
         settings,
       });
-      const file = new File([blob], 'worshipcast-verse.jpg', { type: 'image/jpeg' });
-      if (navigator.share && navigator.canShare?.({ files: [file] })) {
-        await navigator.share({
-          title: verse.reference,
-          text: settings.churchName || verse.reference,
-          files: [file],
-        });
-      } else {
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = file.name;
-        link.click();
-        window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
-        notify('Image saved. Open it from Photos or Downloads to share it.', 'success');
-      }
+      await shareImageFile(blob);
     } catch (error) {
       if (error?.name !== 'AbortError') notify(error?.message || 'Could not share the verse image.', 'error');
     } finally {
@@ -180,7 +166,7 @@ export default function VerseShareSheet({ verse, settings, onClose }) {
               <FaShareAlt /> {sharing ? 'Preparing image…' : 'Share image'}
             </button>
             <p className="settings-group-hint verse-share-share-hint">
-              If your device cannot share images directly, the card is downloaded so you can attach it in WhatsApp or Instagram.
+              {androidShare ? 'Choose WhatsApp or another app to send your verse card as a photo.' : 'If sharing is unavailable, the image will download instead.'}
             </p>
           </>
         )}

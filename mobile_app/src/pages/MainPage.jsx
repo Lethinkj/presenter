@@ -1,19 +1,5 @@
-import {
-  FaArrowLeft,
-  FaBook,
-  FaCompass,
-  FaMusic,
-  FaTv,
-  FaChevronRight,
-  FaHistory,
-  FaImage,
-  FaStickyNote,
-  FaWifi,
-  FaCog,
-  FaStop,
-  FaStar,
-  FaLanguage,
-} from 'react-icons/fa';
+import { FaArrowLeft, FaWifi, FaCog, FaStop } from 'react-icons/fa';
+import { LuArrowRight, LuCast, LuCompass, LuHistory, LuImage, LuLanguages, LuMonitor, LuStar, LuStickyNote } from 'react-icons/lu';
 import BiblePage from './BiblePage';
 import ImagePage from './ImagePage';
 import NotesPage from './NotesPage';
@@ -28,7 +14,7 @@ export default function MainPage({
   showHomeCards,
   startingOfflinePresent,
   startPresenterFromHome,
-  homePresentExpanded,
+  presenterStarted,
   stopPresenterFromHome,
   onlineTvUrl,
   homeOfflineLink,
@@ -36,6 +22,7 @@ export default function MainPage({
   activeTab,
   onBack,
   imageInputRef,
+  imageUploadBusy,
   imageRemoveMode,
   setImageRemoveMode,
   clearScreen,
@@ -86,14 +73,14 @@ export default function MainPage({
   searchReset,
 }) {
   const homeCards = [
-    { key: 'db', label: 'Songs', icon: <FaMusic /> },
-    { key: 'bible', label: 'Bible', icon: <FaBook /> },
-    { key: 'favorites', label: 'Favorites', icon: <FaStar /> },
-    { key: 'recents', label: 'Recents', icon: <FaHistory /> },
-    { key: 'images', label: 'Images', icon: <FaImage /> },
-    { key: 'notes', label: 'Notes', icon: <FaStickyNote /> },
-    { key: 'transliterate', label: 'Convert lyrics', icon: <FaLanguage /> },
-    { key: 'browser', label: 'Browser', icon: <FaCompass /> },
+    { key: 'db', label: 'Songs' },
+    { key: 'bible', label: 'Bible' },
+    { key: 'favorites', label: 'Favorites', icon: <LuStar /> },
+    { key: 'recents', label: 'Recents', icon: <LuHistory /> },
+    { key: 'images', label: 'Images', icon: <LuImage /> },
+    { key: 'notes', label: 'Notes', icon: <LuStickyNote /> },
+    { key: 'transliterate', label: 'Convert lyrics', icon: <LuLanguages /> },
+    { key: 'browser', label: 'Browser', icon: <LuCompass /> },
   ];
 
   return (
@@ -102,7 +89,7 @@ export default function MainPage({
         <div className="app-header home-header">
           <div className="home-header-row">
             <div className="brand-header">
-              <img src="/brand-logo.png" alt="WorshipCast" className="brand-logo" />
+              <img src="/mark.png" alt="" className="brand-logo" /> WorshipCast
             </div>
             <button
               className="settings-icon-btn"
@@ -113,13 +100,6 @@ export default function MainPage({
               <FaCog />
             </button>
           </div>
-          <div className="home-welcome">
-            <span>{userName || 'Anonymous'}</span>
-            <span>Device {deviceCode}</span>
-          </div>
-          {!isOnline && (
-            <span className="offline-chip"><FaWifi style={{ marginRight: 4 }} />Offline</span>
-          )}
         </div>
       )}
 
@@ -127,16 +107,21 @@ export default function MainPage({
         <main className="content-area home-body">
           <section className="presenter-panel">
             <div className="presenter-row">
-              <span><FaTv /> Presenter</span>
+              <h1>Hi, {userName || 'Anonymous'}</h1>
+              <div className="device-line">
+                <LuMonitor /> {deviceCode}
+                {!isOnline && <span className="offline-chip"><FaWifi /> Offline</span>}
+              </div>
               <button
-                className={homePresentExpanded ? 'stop-presenter' : 'primary-action'}
-                onClick={homePresentExpanded ? stopPresenterFromHome : startPresenterFromHome}
+                className={presenterStarted ? 'stop-presenter' : 'primary-action'}
+                onClick={presenterStarted ? stopPresenterFromHome : startPresenterFromHome}
                 disabled={startingOfflinePresent}
               >
-                {startingOfflinePresent ? 'Starting…' : homePresentExpanded ? 'Stop Presenter' : 'Start Presenter'}
+                {presenterStarted && !startingOfflinePresent ? <FaStop /> : <LuCast />}
+                {startingOfflinePresent ? 'Starting…' : presenterStarted ? 'Stop Presenter' : 'Start Presenter'}
               </button>
             </div>
-            {homePresentExpanded && (
+            {presenterStarted && (
               <div className="presenter-links">
                 <div>Online TV <a href={onlineTvUrl} target="_blank" rel="noreferrer">{onlineTvUrl}</a></div>
                 {homeOfflineLink
@@ -145,14 +130,23 @@ export default function MainPage({
               </div>
             )}
           </section>
-          <nav className="home-cards-grid" aria-label="Main">
-            {homeCards.map(card => (
-              <button key={card.key} className="home-card" onClick={() => openHomeCard(card.key)}>
-                <span className="home-card-icon">{card.icon}</span>
-                <span className="home-card-label">{card.label}</span>
-                <FaChevronRight className="home-chevron" />
-              </button>
-            ))}
+          <nav aria-label="Main">
+            <h2>Library</h2>
+            <div className="library-grid">
+              {homeCards.slice(0, 2).map(card => (
+                <button key={card.key} className={`library-card library-${card.key}`} onClick={() => openHomeCard(card.key)}>
+                  {card.label} <LuArrowRight />
+                </button>
+              ))}
+            </div>
+            <h2>Quick access</h2>
+            <div className="quick-grid">
+              {homeCards.slice(2).map(card => (
+                <button key={card.key} onClick={() => openHomeCard(card.key)}>
+                  {card.icon} {card.label}
+                </button>
+              ))}
+            </div>
           </nav>
         </main>
       ) : (
@@ -203,6 +197,7 @@ export default function MainPage({
           {activeTab === 'images' && (
             <ImagePage
               imageInputRef={imageInputRef}
+              imageUploadBusy={imageUploadBusy}
               imageRemoveMode={imageRemoveMode}
               setImageRemoveMode={setImageRemoveMode}
               clearScreen={clearScreen}

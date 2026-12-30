@@ -1,5 +1,7 @@
+import { shareImageFile } from '../shareImage';
+import { notify } from '../feedback';
 import { useRef, useState } from 'react';
-import { FaArrowUp, FaArrowDown, FaArrowLeft, FaArrowRight, FaImage } from 'react-icons/fa';
+import { FaArrowUp, FaArrowDown, FaArrowLeft, FaArrowRight, FaImage, FaTrash, FaShareAlt } from 'react-icons/fa';
 
 const clamp = value => Math.min(50, Math.max(-50, Math.round(value)));
 const centered = { x: 0, y: 0 };
@@ -75,6 +77,7 @@ function ImagePreview({ image, size, position, onMove }) {
 
 export default function ImagePage({
   imageInputRef,
+  imageUploadBusy,
   imageRemoveMode,
   setImageRemoveMode,
   clearScreen,
@@ -88,16 +91,30 @@ export default function ImagePage({
   displayImageSize,
   setDisplayImageSize
 }) {
+  const [sharing, setSharing] = useState(false);
+  const share = async image => {
+    setSharing(true);
+    try {
+      const blob = await (await fetch(image.dataUrl)).blob();
+      await shareImageFile(blob);
+    } catch (error) {
+      if (error.name !== 'AbortError') notify(error.message || 'Could not share image.', 'error');
+    } finally {
+      setSharing(false);
+    }
+  };
   const active = uploadedImages.find(item => item.id === activeImageId);
   return (
     <div className="image-share-panel">
       <div className="image-share-topbar">
-        <button className="btn-save" onClick={() => imageInputRef.current?.click()}>
-          <FaImage style={{ marginRight: 6 }} /> Upload Images
+        <button className="btn-save" disabled={imageUploadBusy} onClick={() => imageInputRef.current?.click()}>
+          <FaImage /> {imageUploadBusy ? 'Loading images…' : 'Upload Images'}
         </button>
         <button
           className={`image-remove-mode-btn ${imageRemoveMode ? 'active' : ''}`}
           onClick={() => setImageRemoveMode(v => !v)}
+          disabled={!uploadedImages.length}
+          aria-pressed={imageRemoveMode}
           title="Toggle remove mode"
         >
           {imageRemoveMode ? 'Done' : 'Remove'}
@@ -114,13 +131,17 @@ export default function ImagePage({
         />
       </div>
 
-      <div className="size-picker image-size-picker">
-        <label>Image Size:</label>
-        <button className="size-btn" aria-label="Zoom out" onClick={() => setDisplayImageSize(prev => prev === 'auto' ? 80 : Math.max(20, prev - 5))}>-</button>
-        <button className={`size-btn auto-btn ${displayImageSize === 'auto' ? 'active' : ''}`} onClick={() => { setImagePosition(centered); setDisplayImageSize('auto'); }}>Auto</button>
-        <button className="size-btn" aria-label="Zoom in" onClick={() => setDisplayImageSize(prev => prev === 'auto' ? 105 : Math.min(200, prev + 5))}>+</button>
-        <span className="size-val">{displayImageSize === 'auto' ? 'Fitting' : `${displayImageSize}%`}</span>
-      </div>
+      {imageRemoveMode ? (
+        <p className="image-position-hint" role="status">Tap an image to remove it from this list. The original stays on your phone.</p>
+      ) : (
+        <div className="size-picker image-size-picker">
+          <label>Image Size:</label>
+          <button className="size-btn" aria-label="Zoom out" onClick={() => setDisplayImageSize(prev => prev === 'auto' ? 80 : Math.max(20, prev - 5))}>-</button>
+          <button className={`size-btn auto-btn ${displayImageSize === 'auto' ? 'active' : ''}`} onClick={() => { setImagePosition(centered); setDisplayImageSize('auto'); }}>Auto</button>
+          <button className="size-btn" aria-label="Zoom in" onClick={() => setDisplayImageSize(prev => prev === 'auto' ? 105 : Math.min(200, prev + 5))}>+</button>
+          <span className="size-val">{displayImageSize === 'auto' ? 'Fitting' : `${displayImageSize}%`}</span>
+        </div>
+      )}
 
       {active && !imageRemoveMode && (
         <ImagePreview key={active.id} image={active} size={displayImageSize}
@@ -136,24 +157,20 @@ export default function ImagePage({
               key={imageItem.id}
               className={`image-tile ${activeImageId === imageItem.id ? 'active' : ''}`}
             >
-              {imageRemoveMode && (
-                <button
-                  className="image-remove-btn"
-                  title="Remove image"
-                  aria-label="Remove image"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    removeUploadedImage(imageItem.id);
-                  }}
-                >
-                  ×
-                </button>
-              )}
-              <button className="image-select" onClick={() => presentImage(imageItem)} disabled={imageRemoveMode}>
+              <button type="button" className="image-select"
+                aria-label={`${imageRemoveMode ? 'Remove' : 'Present'} ${imageItem.name}`}
+                onClick={() => imageRemoveMode ? removeUploadedImage(imageItem.id) : presentImage(imageItem)}>
+                {imageRemoveMode && <span className="image-remove-btn" aria-hidden="true"><FaTrash /></span>}
                 <img src={imageItem.dataUrl} alt="" className="image-thumb" />
                 <span className="image-name">{imageItem.name}</span>
                 {activeImageId === imageItem.id && <span className="image-presented-badge">Presented</span>}
               </button>
+              {!imageRemoveMode && (
+                <button className="image-share-file" disabled={sharing}
+                  aria-label={`Share ${imageItem.name}`} onClick={() => share(imageItem)}>
+                  <FaShareAlt /> Share
+                </button>
+              )}
             </div>
           ))
         )}

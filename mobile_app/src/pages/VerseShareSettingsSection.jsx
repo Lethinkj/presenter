@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { FaTrash, FaUpload } from 'react-icons/fa';
-import { notify } from '../feedback';
+import { Restore } from './SettingsControls';
+import { ask, notify } from '../feedback';
 import {
   imageFileToDataUrl,
   readVerseShareSettings,
@@ -98,6 +99,12 @@ export default function VerseShareSettingsSection() {
             onChange={event => updateField('churchPhone', event.target.value)}
           />
           <p className="settings-group-hint">Details are centered and kept clear of the verse.</p>
+          <Restore label="church details" disabled={savingImage || !(settings.churchName || settings.churchAddress || settings.churchPhone)}
+            onClick={async () => {
+              if (await ask('Clear the church name, address and phone number? Your logo and backgrounds will stay.', 'Clear details')) {
+                save({ ...settings, churchName: '', churchAddress: '', churchPhone: '' });
+              }
+            }} />
         </div>
       </div>
 

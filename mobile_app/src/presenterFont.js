@@ -19,11 +19,13 @@ export const WEIGHTS = [
   { label: 'Black', value: 900 },
 ];
 
+export const DEFAULT_TV_FONT = { fontFamily: FONTS[0].value, fontWeight: 800 };
+
 export function readPresenterFont() {
   const previous = localStorage.getItem('displayFont');
   const weight = Number(localStorage.getItem('displayFontWeight'));
   return {
-    fontFamily: FONTS.find(font => font.value === previous)?.value || FONTS[0].value,
-    fontWeight: WEIGHTS.some(item => item.value === weight) ? weight : 800,
+    fontFamily: FONTS.find(font => font.value === previous)?.value || DEFAULT_TV_FONT.fontFamily,
+    fontWeight: WEIGHTS.some(item => item.value === weight) ? weight : DEFAULT_TV_FONT.fontWeight,
   };
 }

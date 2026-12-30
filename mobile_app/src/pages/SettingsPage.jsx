@@ -1,3 +1,6 @@
+import { ReadingSettings, Restore, TvSettings } from './SettingsControls';
+import { LuType, LuMic } from 'react-icons/lu';
+import TamilVoiceSearch from './TamilVoiceSearch';
 import { version } from '../../package.json';
 import { useState, useEffect } from 'react';
 import { FaArrowLeft, FaDownload, FaShareAlt, FaTrash, FaChevronRight,
@@ -7,11 +10,14 @@ import { createRoomName } from '../utils/roomName';
 import VerseShareSettingsSection from './VerseShareSettingsSection';
 
 const SECTIONS = [
+  { key: 'reading', icon: <LuType />, title: 'App display', sub: 'Text size and screen timeout' },
+  { key: 'tv', icon: <FaTv />, title: 'TV display', sub: 'Fonts, text size, images and Bible' },
+  { key: 'voice', icon: <LuMic />, title: 'Tamil voice search', sub: 'Speech mode and language download' },
   {
     key: 'presenter',
     icon: <FaUser />,
     title: 'Presenter',
-    sub: 'Name, TV room & screen timeout',
+    sub: 'Name and TV room',
   },
   {
     key: 'network',
@@ -40,7 +46,9 @@ const SECTIONS = [
 ];
 
 export default function SettingsPage({
-  closeSettingsPage,
+  appTextSize, setAppTextSize, displayFont, setDisplayFont, displayFontSize, setDisplayFontSize,
+  displayImageSize, setDisplayImageSize, centerImage, bibleRefOnlyMode, setBibleRefOnlyMode,
+  resetNetwork, closeSettingsPage,
   registerSettingsBackHandler,
   userName, setUserName,
   deviceCode,
@@ -82,17 +90,17 @@ export default function SettingsPage({
   const section = SECTIONS.find(s => s.key === activeSection);
 
   return (
-    <div className="app-container has-header">
+    <div className="app-container has-header settings-page">
       <div className="app-header presentation-header">
         <button className="back-btn" aria-label="Back" onClick={closeSettingsPage}>
           <FaArrowLeft />
         </button>
-        <h1 style={{ flex: 1, textAlign: 'left', fontSize: '1.1rem', margin: 0 }}>
+        <h1>
           {section ? section.title : 'Settings'}
         </h1>
       </div>
 
-      <div className="content-area">
+      <div className="content-area" key={activeSection || "menu"}>
         {!activeSection ? (
           <div className="settings-nav-list">
             {SECTIONS.map(s => (
@@ -109,16 +117,22 @@ export default function SettingsPage({
               WorshipCast v{version}
             </p>
           </div>
+        ) : activeSection === 'reading' ? (
+          <ReadingSettings {...{ appTextSize, setAppTextSize, keepAwake, setKeepAwake }} />
+        ) : activeSection === 'tv' ? (
+          <TvSettings {...{ displayFont, setDisplayFont, displayFontSize, setDisplayFontSize,
+            displayImageSize, setDisplayImageSize, centerImage, bibleRefOnlyMode, setBibleRefOnlyMode }} />
+        ) : activeSection === 'voice' ? (
+          <TamilVoiceSearch settings />
         ) : activeSection === 'presenter' ? (
           <PresenterSection
             userName={userName} setUserName={setUserName}
             deviceCode={deviceCode}
             roomCode={roomCode} setRoomCode={setRoomCode}
-            keepAwake={keepAwake} setKeepAwake={setKeepAwake}
             copiedLink={copiedLink} handleShareLink={handleShareLink}
           />
         ) : activeSection === 'network' ? (
-          <NetworkSection
+          <NetworkSection resetNetwork={resetNetwork}
             presentRoutingMode={presentRoutingMode} setPresentRoutingMode={setPresentRoutingMode}
             nativeOfflineServer={nativeOfflineServer}
             offlineTvUrlSimple={offlineTvUrlSimple}
@@ -167,7 +181,7 @@ function Row({ label, value }) {
   );
 }
 
-function PresenterSection({ userName, setUserName, deviceCode, roomCode, setRoomCode, keepAwake, setKeepAwake, copiedLink, handleShareLink }) {
+function PresenterSection({ userName, setUserName, deviceCode, roomCode, setRoomCode, copiedLink, handleShareLink }) {
   const [roomDraft, setRoomDraft] = useState(null);
   const commitRoom = () => {
     if (roomDraft === null) return;
@@ -210,24 +224,13 @@ function PresenterSection({ userName, setUserName, deviceCode, roomCode, setRoom
           </div>
         </div>
       </div>
-      <p className="settings-group-hint">Your link is /room/{roomCode}. Clear the room field to use your name; short names get a stable numeric suffix.</p>
-
-      <div className="settings-group">
-        <div className="settings-group-label">Phone screen</div>
-        <div className="settings-group-body">
-          <label className="settings-toggle-row">
-            <input type="checkbox" role="switch" checked={keepAwake}
-              onChange={event => setKeepAwake(event.target.checked)} />
-            <span>Prevent phone from locking</span>
-          </label>
-          <p className="settings-group-hint">Keep the screen on while WorshipCast is open.</p>
-        </div>
-      </div>
+      <p className="settings-group-hint">Your link is /room/{roomCode}. Restore the room name generated from your profile below.</p>
+      <Restore label="TV room" onClick={() => { setRoomDraft(null); setRoomCode(''); }} />
     </div>
   );
 }
 
-function NetworkSection({
+function NetworkSection({ resetNetwork,
   presentRoutingMode, setPresentRoutingMode, nativeOfflineServer,
   offlineTvUrlSimple, autoDetectingLan, serverHost, setServerHost,
   serverPort, setServerPort, useLanApi, setUseLanApi,
@@ -259,6 +262,7 @@ function NetworkSection({
               {presentRoutingMode === opt.value && <span className="settings-option-check">✓</span>}
             </button>
           ))}
+          <Restore label="cast route" onClick={() => setPresentRoutingMode('mirror')} disabled={presentRoutingMode === 'mirror'} />
           {presentRoutingMode === 'offline' && !nativeOfflineServer?.running && (
             <div className="settings-warn">Offline only selected — start the offline presenter to cast locally.</div>
           )}
@@ -286,6 +290,8 @@ function NetworkSection({
             <input type="checkbox" checked={useLanApi} onChange={e => setUseLanApi(e.target.checked)} />
             <span>Use LAN host for online API calls</span>
           </label>
+          <Restore label="LAN settings" disabled={autoDetectingLan || nativeOfflineServer.running} onClick={resetNetwork} />
+          {nativeOfflineServer.running && <p className="settings-group-hint">Stop Presenter to restore the LAN defaults.</p>}
           <Row label="API" value={apiBase} />
           <Row label="WebSocket" value={WS_URL} />
           <Row label="Detected LAN IP" value={detectedLanHost || '—'} />

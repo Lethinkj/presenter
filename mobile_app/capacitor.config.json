@@ -2,6 +2,9 @@
   "appId": "com.worshipcast.app",
   "appName": "WorshipCast",
   "webDir": "dist",
+  "plugins": {
+    "SystemBars": { "style": "DARK" }
+  },
   "server": {
     "androidScheme": "http",
     "cleartext": true,
