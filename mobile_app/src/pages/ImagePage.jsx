@@ -1,4 +1,4 @@
-import { shareImageFile } from '../shareImage';
+import { shareImageDataUrl } from '../shareImage';
 import { notify } from '../feedback';
 import { useRef, useState } from 'react';
 import { FaArrowUp, FaArrowDown, FaArrowLeft, FaArrowRight, FaImage, FaTrash, FaShareAlt } from 'react-icons/fa';
@@ -95,8 +95,7 @@ export default function ImagePage({
   const share = async image => {
     setSharing(true);
     try {
-      const blob = await (await fetch(image.dataUrl)).blob();
-      await shareImageFile(blob);
+      await shareImageDataUrl(image.dataUrl);
     } catch (error) {
       if (error.name !== 'AbortError') notify(error.message || 'Could not share image.', 'error');
     } finally {

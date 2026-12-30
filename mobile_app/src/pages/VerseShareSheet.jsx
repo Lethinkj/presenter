@@ -1,5 +1,5 @@
-import { androidShare, shareImageFile } from '../shareImage';
-import { useState } from 'react';
+import { androidShare, prepareImageFile } from '../shareImage';
+import { useEffect, useMemo, useState } from 'react';
 import {
   FaArrowLeft, FaDownload, FaImage, FaShareAlt, FaTimes,
 } from 'react-icons/fa';
@@ -17,10 +17,10 @@ export default function VerseShareSheet({ verse, settings, onClose }) {
   const [mode, setMode] = useState('choose');
   const [selectedId, setSelectedId] = useState(DEFAULT_VERSE_BACKGROUNDS[0].id);
   const [sharing, setSharing] = useState(false);
-  const backgrounds = [
+  const backgrounds = useMemo(() => [
     ...DEFAULT_VERSE_BACKGROUNDS,
     ...settings.customBackgrounds.map(image => ({ ...image, custom: true })),
-  ];
+  ], [settings.customBackgrounds]);
   const selectedBackground = backgrounds.find(image => image.id === selectedId) || backgrounds[0];
 
   const handleShareText = async () => {
@@ -47,16 +47,34 @@ export default function VerseShareSheet({ verse, settings, onClose }) {
     }
   };
 
+  // Each preview owns one render, including taps while encoding is still underway.
+  const prepareImage = useMemo(() => {
+    let pending;
+    return () => {
+      if (!pending) {
+        pending = renderVerseShareImage({
+          background: selectedBackground,
+          verseText: verse.text,
+          reference: verse.reference,
+          settings,
+        }).then(prepareImageFile);
+        pending.catch(() => { pending = null; });
+      }
+      return pending;
+    };
+  }, [selectedBackground, verse.text, verse.reference, settings]);
+
+  useEffect(() => {
+    if (mode !== 'image') return;
+    const timer = window.setTimeout(prepareImage, 100);
+    return () => window.clearTimeout(timer);
+  }, [mode, prepareImage]);
+
   const shareImage = async () => {
     setSharing(true);
     try {
-      const blob = await renderVerseShareImage({
-        background: selectedBackground,
-        verseText: verse.text,
-        reference: verse.reference,
-        settings,
-      });
-      await shareImageFile(blob);
+      const send = await prepareImage();
+      await send();
     } catch (error) {
       if (error?.name !== 'AbortError') notify(error?.message || 'Could not share the verse image.', 'error');
     } finally {
@@ -136,6 +154,7 @@ export default function VerseShareSheet({ verse, settings, onClose }) {
                   key={background.id}
                   className={`verse-share-background-option${selectedBackground.id === background.id ? ' selected' : ''}`}
                   style={{ backgroundImage: `url("${background.dataUrl || background.src}")` }}
+                  disabled={sharing}
                   aria-pressed={selectedBackground.id === background.id}
                   onClick={() => setSelectedId(background.id)}
                 >
